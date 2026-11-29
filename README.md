@@ -7,8 +7,10 @@ Từ **v1.11.0**, app có MCP điều khiển quota và phiên CLI qua stdio/nam
 Không cần computer-use hoặc mở khóa màn hình. Khi GUI đóng, bridge chạy nền; máy vẫn cần bật và không sleep.
 Cài bằng `pwsh -File ./scripts/install-mcp.ps1`.
 
-**v1.12.6:** Tương thích schema 64 và cách lưu dự án mới của Codex. Đọc tên/đường dẫn dự án qua API hiện tại; giữ danh sách thành công gần nhất nếu API lỗi. Nhấn Refresh trong cửa sổ chọn phiên để cập nhật.
-Đã kiểm thử CLI **0.170.0** và Desktop backend **0.171.0-alpha.13**. Danh sách dự án yêu cầu API `project/list`; không tự quay về cache JSON cũ khi API không hỗ trợ.
+**v1.12.7:** Đọc metadata workspace từ `.codex-global-state.sqlite` sau khi Desktop chuyển kho lưu trữ; file JSON cũ không ghi đè dữ liệu mới. Đọc tên/đường dẫn dự án qua API hiện tại; giữ danh sách thành công gần nhất nếu API lỗi. Nhấn Refresh trong cửa sổ chọn phiên để cập nhật.
+Đã kiểm thử CLI **0.172.0** và Desktop backend **0.171.0-alpha.13.2**, schema **64**. Danh sách dự án yêu cầu API `project/list`; không tự quay về cache JSON cũ khi API không hỗ trợ.
+
+Manager liệt kê các phiên Codex trong kho cục bộ dùng chung. Cuộc trò chuyện **Work hoặc dots** lưu trên dịch vụ đám mây có lịch sử riêng, kể cả khi chúng sửa file trên máy; mở lại trong đúng Work/dot và tài khoản trên Desktop. Không nhập các cuộc trò chuyện này vào database CLI để làm chúng xuất hiện trong Manager. Xem [hướng dẫn lịch sử Work và Codex](https://learn.chatgpt.com/docs/reference/troubleshooting).
 
 Đăng ký MCP vào executable portable cố định, không trỏ vào thư mục `versions/<version>`.
 Nếu cần sửa đường dẫn phiên cũ, đóng Codex Desktop/CLI và Manager rồi chạy
@@ -276,7 +278,7 @@ junction mới xóa thư mục app. Không giả định mọi công cụ recurs
 
 ## Kiểm tra và sửa đường dẫn phiên (1.12.2)
 
-Phạm vi hiện tại: CLI **0.170.0**, Desktop backend **0.171.0-alpha.13**, `state_5.sqlite`
+Phạm vi hiện tại: CLI **0.172.0**, Desktop backend **0.171.0-alpha.13.2**, `state_5.sqlite`
 đến migration **64**. Dùng `winsqlite3.dll` có sẵn trên Windows; không cần Python hoặc SQLite CLI.
 Schema/database/trigger không nhận diện được sẽ chặn ghi, không tự chọn tương thích bản cũ.
 Codex có thể giữ đường dẫn `.jsonl` trong SQLite dù file trên đĩa đã thành `.jsonl.zst`.

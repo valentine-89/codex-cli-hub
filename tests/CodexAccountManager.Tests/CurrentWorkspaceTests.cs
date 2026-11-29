@@ -74,5 +74,89 @@ internal static class CurrentWorkspaceTests
             Check(malformed.Warning is not null && malformed.Sessions.Count == 1, "Malformed Desktop state lost API sessions");
             return Task.CompletedTask;
         }));
+
+        tests.Add(("SQLite workspace settings supersede retired JSON and refresh from WAL without writes", () =>
+        {
+            var home = Home(); var database = Path.Combine(home, ".codex-global-state.sqlite");
+            var json = Path.Combine(home, ".codex-global-state.json");
+            File.WriteAllText(json, "{\"projectless-thread-ids\":[\"obsolete\"]}");
+            using var writer = new NativeSqlite(database, write: true, create: true);
+            writer.Query("PRAGMA journal_mode=WAL");
+            writer.Query("CREATE TABLE settings(scope TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(scope,key)) WITHOUT ROWID");
+            writer.Query("INSERT INTO settings VALUES('global','projectless-thread-ids',?)", "[\"current\"]");
+            writer.Query("INSERT INTO settings VALUES('atom','projectless-thread-ids',?)", "[\"obsolete\"]");
+            writer.Query("INSERT INTO settings VALUES('global','unrelated-private-setting','not JSON')");
+            var sessions = new[] { new CatalogSession("current", "Current", home, DateTime.UnixEpoch),
+                new CatalogSession("obsolete", "Obsolete", home, DateTime.UnixEpoch) };
+            static byte[] Snapshot(string file)
+            {
+                using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var copy = new MemoryStream(); stream.CopyTo(copy); return copy.ToArray();
+            }
+            var before = Snapshot(database); var wal = Snapshot(database + "-wal");
+            var catalog = WorkspaceCatalogService.Build(home, sessions, currentProjects: []);
+            Check(catalog.Warning is null && catalog.Sessions[0].IsProjectless && !catalog.Sessions[1].IsProjectless,
+                "SQLite precedence, scope or field isolation failed");
+            Check(before.SequenceEqual(Snapshot(database)) && wal.SequenceEqual(Snapshot(database + "-wal")),
+                "Reading metadata changed the Desktop database");
+            writer.Query("UPDATE settings SET value='[]' WHERE scope='global' AND key='projectless-thread-ids'");
+            Check(WorkspaceCatalogService.Build(home, sessions, currentProjects: []).Sessions.All(s => !s.IsProjectless),
+                "Refresh reused retired JSON or missed the WAL update");
+            writer.Query("DELETE FROM settings WHERE scope='global' AND key='projectless-thread-ids'");
+            Check(WorkspaceCatalogService.Build(home, sessions, currentProjects: []).Sessions.All(s => !s.IsProjectless),
+                "Missing SQLite settings revived retired JSON");
+            Check(File.ReadAllText(json) == "{\"projectless-thread-ids\":[\"obsolete\"]}", "Legacy JSON changed");
+            return Task.CompletedTask;
+        }));
+
+        tests.Add(("SQLite workspace settings honor current pending assignments and owner boundaries", () =>
+        {
+            var home = Home(); var a = @"\\wsl.localhost\SqliteFixture-A\home\user\project";
+            var b = @"\\wsl.localhost\SqliteFixture-B\home\user\project";
+            using var db = new NativeSqlite(Path.Combine(home, ".codex-global-state.sqlite"), write: true, create: true);
+            db.Query("CREATE TABLE settings(scope TEXT,key TEXT,value TEXT,PRIMARY KEY(scope,key))");
+            void Set(string key, object value) => db.Query("INSERT OR REPLACE INTO settings VALUES('global',?,?)", key, JsonSerializer.Serialize(value));
+            Set("thread-project-assignments", new { pending = new { projectId = "old" } });
+            Set("app-server-project-id-by-legacy-project-id-by-host", new Dictionary<string, object> { ["local:" + home] = new { old = "b" } });
+            Set("electron-owner-value:app-server-projects-migration-by-host:one", new Dictionary<string, object> {
+                ["local:" + home] = new { pendingThreadAssignmentIds = new[] { "pending" } } });
+            Set("electron-owner-value:thread-projectless-output-directories:one", new { chat = Path.Combine(home, "outputs") });
+            var sessions = new[] { new CatalogSession("pending", "Pending", "/home/user/project", DateTime.UnixEpoch),
+                new CatalogSession("chat", "Chat", home, DateTime.UnixEpoch) };
+            var projects = new CodexProject[] { new("a", "A", [a]), new("b", "B", [b]) };
+            var catalog = WorkspaceCatalogService.Build(home, sessions, currentProjects: projects);
+            Check(catalog.Sessions[0].WorkingDirectory == b && catalog.Sessions[1].IsProjectless, "SQLite metadata not applied");
+            Set("electron-owner-value:thread-projectless-output-directories:two", new { other = Path.Combine(home, "outputs") });
+            Check(!WorkspaceCatalogService.Build(home, sessions, currentProjects: projects).Sessions[1].IsProjectless,
+                "SQLite owners combined");
+            Set("electron-owner-value:app-server-projects-migration-by-host:one", new Dictionary<string, object> {
+                ["local:" + home] = new { pendingThreadAssignmentIds = Array.Empty<string>() } });
+            Check(WorkspaceCatalogService.Build(home, sessions, currentProjects: projects).Sessions[0].WorkingDirectory == "/home/user/project",
+                "Completed migration still used an obsolete assignment");
+            return Task.CompletedTask;
+        }));
+
+        tests.Add(("unreadable SQLite metadata reports failure without reviving retired JSON or losing API sessions", () =>
+        {
+            foreach (var failure in new[] { "schema", "json", "locked" })
+            {
+                var home = Home(); var database = Path.Combine(home, ".codex-global-state.sqlite");
+                File.WriteAllText(Path.Combine(home, ".codex-global-state.json"), "{\"projectless-thread-ids\":[\"chat\"]}");
+                using var db = new NativeSqlite(database, write: true, create: true);
+                db.Query(failure == "schema" ? "CREATE TABLE settings(key TEXT,value TEXT)"
+                    : "CREATE TABLE settings(scope TEXT,key TEXT,value TEXT,PRIMARY KEY(scope,key))");
+                if (failure == "json") db.Query("INSERT INTO settings VALUES('global','projectless-thread-ids','not JSON')");
+                if (failure == "locked") db.Query("BEGIN EXCLUSIVE");
+                try
+                {
+                    var session = new CatalogSession("chat", "Chat", home, DateTime.UnixEpoch);
+                    var catalog = WorkspaceCatalogService.Build(home, [session], currentProjects: []);
+                    Check(catalog.Warning is not null && catalog.Sessions.Count == 1 && !catalog.Sessions[0].IsProjectless,
+                        "SQLite " + failure + " silently used retired JSON or lost the API session");
+                }
+                finally { if (failure == "locked") db.Query("ROLLBACK"); }
+            }
+            return Task.CompletedTask;
+        }));
     }
 }

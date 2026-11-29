@@ -53,13 +53,11 @@ public sealed class WorkspaceCatalogService(Logger? logger = null)
         var threadProjects = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var projectlessDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var state = Path.Combine(sharedHome, ".codex-global-state.json");
-        if (File.Exists(state))
+        if (File.Exists(state) || File.Exists(Path.Combine(sharedHome, ".codex-global-state.sqlite")))
         {
             try
             {
-                PathSafety.NoReparseAncestors(state);
-                using var stream = new FileStream(state, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var document = JsonDocument.Parse(stream);
+                using var document = DesktopWorkspaceState.Read(sharedHome);
                 var json = document.RootElement;
                 if (json.ValueKind != JsonValueKind.Object) throw new JsonException("Invalid Desktop state object.");
                 if (currentProjects is null)

@@ -1,4 +1,24 @@
-# Validation — v1.12.6, 2026-11-24
+# Validation — v1.12.7, 2026-11-29
+
+- **102/102 .NET regression tests and 4/4 Python tests passed.** New coverage verifies SQLite
+  precedence over retired JSON, committed WAL refresh, unchanged database/WAL bytes during reads,
+  global-scope filtering, owner isolation, pending assignment updates, empty metadata, malformed
+  values, unsupported settings schemas and locked databases. Metadata failures retain API sessions.
+- **CLI 0.172.0** and **Desktop backend 0.171.0-alpha.13.2** passed all four plain/compressed
+  integration cases: project rename, cross-profile resume without inference, idle guards, path
+  repair, profile deletion, archive/unarchive, metadata preservation, transcript hashes and idempotence.
+- Live read-only audit: schema 64, all migrations successful, `quick_check=ok`, 428 thread rows,
+  23 profile aliases, six broken aliases and zero other issues. All 439 plain/compressed rollout
+  headers matched IDs in the state database. Both native binaries returned the same 144 active
+  top-level threads and 46 archived threads. The updated catalog retained 39 directories, 144 sessions
+  and six projectless sessions with no warning or stale status.
+- Confirmed Desktop now updates `.codex-global-state.sqlite` while its JSON export is unchanged
+  since November 24. Global assignments and migration metadata already differ between those stores.
+- Cloud Work/dot history is separate from the local state database. It is not imported or resumed
+  through CLI maintenance. No real thread archive/resume, account deletion or database repair occurred;
+  the six old broken aliases still require the existing offline repair procedure.
+
+## Previous validation — v1.12.6, 2026-11-24
 
 - **99/99 .NET regression tests and 4/4 Python maintenance tests passed.** Release build has
   zero warnings/errors. Coverage includes paginated project discovery, rename refresh, unavailable/

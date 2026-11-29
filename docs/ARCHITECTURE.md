@@ -36,6 +36,14 @@ starting a turn. RPC errors are surfaced without a legacy execution fallback. Se
 
 ## Storage and isolation
 
+`DesktopWorkspaceState` reads the current `.codex-global-state.sqlite` settings table through
+read-only Windows SQLite, selecting only workspace keys in `scope=global`. SQLite takes precedence
+whenever present, including an empty settings table; only installations without that database read
+the original JSON file. Unsupported schemas, locks and malformed values report metadata failure,
+retain API sessions and never silently reuse stale JSON. Existing owner-scoped migration and
+projectless rules remain unchanged. This reader does not inspect cloud conversations or credentials.
+Work/dot cloud history is separate from local Codex threads and is not imported into shared storage.
+
 The executable directory is the portable root. `accounts.json` contains account metadata
 and quota snapshots; `settings.json` contains local paths. Both use atomic replacement.
 A file lock prevents two managers from writing the same portable root.

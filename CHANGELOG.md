@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.7 — 2026-11-29
+
+- Read Desktop workspace metadata from `.codex-global-state.sqlite` after its settings migration. Prefer the live SQLite snapshot to retired JSON and refresh committed WAL updates.
+- Read only selected workspace keys in the global scope; retain owner isolation. Unsupported, locked or malformed SQLite metadata reports a warning without reviving stale JSON or losing API sessions.
+- Document the separate history of cloud Work/dot conversations, which are not local Codex CLI sessions.
+- Validate CLI 0.172.0 and Desktop backend 0.171.0-alpha.13.2; state migration 64 remains supported with existing maintenance guards.
+
 ## 1.12.6 — 2026-11-24
 
 - Support verified state migrations 62–64 for offline shared-session maintenance and profile deletion. Preserve attached-parent, session model-ID and listing metadata; unknown schemas, changed triggers and active clients still block writes.
