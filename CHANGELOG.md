@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.8 — 2026-12-03
+
+- Group current Desktop projects by project ID across all their roots. Honor server assignments and explicitly pending Desktop migration assignments, including projects sharing a directory.
+- For unassigned CLI chats, infer an exact-root project by preferring a dedicated root, then a primary root; keep unresolved ties visible as folder entries. Never merge projects by display name or change stored assignments.
+- Search secondary roots and assigned chats; retain project/chat selection after Refresh and rename. Resume uses the selected chat's cwd, with availability checked separately from the New chat root.
+- Fix the live split between “Thiet ke mach” and “Thiết kế mạch VSYS”: all 19 sessions appear in one project. Keep existing MCP fields and parameters; no transcript or database repair is required for this display issue.
+- Validate CLI 0.173.0 and Desktop backend 0.173.0-alpha.4.1; pin CI to CLI 0.173.0.
+
 ## 1.12.7 — 2026-11-29
 
 - Read Desktop workspace metadata from `.codex-global-state.sqlite` after its settings migration. Prefer the live SQLite snapshot to retired JSON and refresh committed WAL updates.

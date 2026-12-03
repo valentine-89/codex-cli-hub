@@ -1,4 +1,27 @@
-# Validation — v1.12.7, 2026-11-29
+# Validation — v1.12.8, 2026-12-03
+
+- **108/108 .NET regression tests and 4/4 Python maintenance tests passed.** New coverage
+  reproduces 18 pending Desktop assignments plus one unassigned CLI session with three projects
+  sharing a root. All 19 sessions form one project regardless of API ordering, preserving existing
+  serialized session fields. Project response fields and MCP parameters remain unchanged.
+- Additional cases cover distinct same-name projects, assignments outside roots, unknown project
+  IDs, ambiguous cwd matches, explicit projectless sessions, dedicated-root preference, missing
+  paths and projects without roots. Every non-projectless session has exactly one display group.
+- WinForms regression tests verify secondary-root/title search, rename and root-order changes on
+  Refresh, stable project/chat selection, original Resume cwd/ID, and separate availability checks
+  for New chat and the selected chat.
+- Release build completed with zero warnings/errors. Two isolated MCP clients passed lazy startup,
+  single-host coordination and recovery without a client restart; no live client was stopped.
+- Candidate catalog verified read-only with **CLI 0.173.0** and **Desktop backend 0.173.0-alpha.4.1**:
+  both return the same memberships across 155 sessions, 32 catalog groups and eight projectless
+  sessions, without warning or stale status. “Thiết kế mạch VSYS” has 19 sessions and both roots;
+  the extra “Thiet ke mach” row is gone. Session DBs, transcripts and Desktop metadata were not repaired.
+- Earlier same-day compatibility audit on 1.12.7 verified schema 64, `quick_check=ok`, all migrations
+  successful, no orphan transcript IDs, and four real-binary plain/compressed maintenance fixture
+  cases. Those checks did not exercise the picker grouping defect fixed here. Six historical broken
+  profile aliases remain a separate issue requiring offline repair; this grouping fix does not touch them.
+
+## Previous validation — v1.12.7, 2026-11-29
 
 - **102/102 .NET regression tests and 4/4 Python tests passed.** New coverage verifies SQLite
   precedence over retired JSON, committed WAL refresh, unchanged database/WAL bytes during reads,

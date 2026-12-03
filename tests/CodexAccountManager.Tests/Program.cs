@@ -1215,6 +1215,7 @@ tests.Add(("managed CLI resume, send, approval, steer, interrupt and stop use pe
 AutomationTransportTests.Register(tests, root);
 DesktopProjectNameTests.Register(tests, root);
 CurrentWorkspaceTests.Register(tests, root);
+ProjectGroupingTests.Register(tests, root);
 var sessionTestStart = tests.Count;
 SessionStoreTests.Register(tests, root);
 var selectedTests = args.Contains("--session-store-tests") ? tests.Skip(sessionTestStart).ToArray() : tests.ToArray();

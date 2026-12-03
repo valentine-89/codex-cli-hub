@@ -7,8 +7,9 @@ Từ **v1.11.0**, app có MCP điều khiển quota và phiên CLI qua stdio/nam
 Không cần computer-use hoặc mở khóa màn hình. Khi GUI đóng, bridge chạy nền; máy vẫn cần bật và không sleep.
 Cài bằng `pwsh -File ./scripts/install-mcp.ps1`.
 
-**v1.12.7:** Đọc metadata workspace từ `.codex-global-state.sqlite` sau khi Desktop chuyển kho lưu trữ; file JSON cũ không ghi đè dữ liệu mới. Đọc tên/đường dẫn dự án qua API hiện tại; giữ danh sách thành công gần nhất nếu API lỗi. Nhấn Refresh trong cửa sổ chọn phiên để cập nhật.
-Đã kiểm thử CLI **0.172.0** và Desktop backend **0.171.0-alpha.13.2**, schema **64**. Danh sách dự án yêu cầu API `project/list`; không tự quay về cache JSON cũ khi API không hỗ trợ.
+**v1.12.8:** Gom các thư mục thuộc cùng một project Desktop thành một mục, dùng gán project của từng phiên để phân biệt các project dùng chung thư mục. Sửa trường hợp “Thiet ke mach” bị tách khỏi “Thiết kế mạch VSYS”. Tìm kiếm nhận diện cả thư mục phụ; Refresh giữ phiên đã chọn và Resume dùng đúng đường dẫn của phiên.
+Đọc metadata workspace từ `.codex-global-state.sqlite`; file JSON cũ không ghi đè dữ liệu mới. Đọc tên/đường dẫn dự án qua API hiện tại; giữ danh sách thành công gần nhất nếu API lỗi. Nhấn Refresh trong cửa sổ chọn phiên để cập nhật.
+Đã kiểm thử CLI **0.173.0** và Desktop backend **0.173.0-alpha.4.1**, schema **64**. Danh sách dự án yêu cầu API `project/list`; không tự quay về cache JSON cũ khi API không hỗ trợ.
 
 Manager liệt kê các phiên Codex trong kho cục bộ dùng chung. Cuộc trò chuyện **Work hoặc dots** lưu trên dịch vụ đám mây có lịch sử riêng, kể cả khi chúng sửa file trên máy; mở lại trong đúng Work/dot và tài khoản trên Desktop. Không nhập các cuộc trò chuyện này vào database CLI để làm chúng xuất hiện trong Manager. Xem [hướng dẫn lịch sử Work và Codex](https://learn.chatgpt.com/docs/reference/troubleshooting).
 

@@ -4,7 +4,7 @@ namespace CodexAccountManager;
 
 public sealed class ProjectPickerForm : Form
 {
-    private readonly TextBox search = new() { Dock = DockStyle.Fill, PlaceholderText = "Search folders or chat titles…" };
+    private readonly TextBox search = new() { Dock = DockStyle.Fill, PlaceholderText = "Search projects, folders or chat titles…" };
     private readonly ListBox projects = List();
     private readonly ListBox projectChats = List();
     private readonly ListBox standaloneChats = List();
@@ -37,7 +37,7 @@ public sealed class ProjectPickerForm : Form
         var columns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
         columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45)); columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         columns.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.Scale(28))); columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        columns.Controls.Add(Theme.Label("Project folders", true), 0, 0); columns.Controls.Add(Theme.Label("Chats in selected folder", true), 1, 0);
+        columns.Controls.Add(Theme.Label("Projects", true), 0, 0); columns.Controls.Add(Theme.Label("Chats in selected project", true), 1, 0);
         columns.Controls.Add(projects, 0, 1); columns.Controls.Add(projectChats, 1, 1);
         projectTab.Controls.Add(columns); chatTab.Controls.Add(standaloneChats); tabs.TabPages.AddRange([projectTab, chatTab]);
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
@@ -58,8 +58,8 @@ public sealed class ProjectPickerForm : Form
         {
             using var dialog = new FolderBrowserDialog { Description = "Select project folder", UseDescriptionForTitle = true };
             if (dialog.ShowDialog(this) == DialogResult.OK)
-                Finish(new(dialog.SelectedPath, projects.SelectedItem is SessionProject { Exists: false }
-                    && Guid.TryParse(SelectedChat?.Id, out _) ? SelectedChat!.Id : null));
+                Finish(new(dialog.SelectedPath, SelectedChat is { } chat && !ChatDirectoryExists(chat)
+                    && Guid.TryParse(chat.Id, out _) ? chat.Id : null));
         };
         refresh.Click += (_, _) => Ready = LoadCatalog();
         Shown += (_, _) => Ready = LoadCatalog();
@@ -81,7 +81,7 @@ public sealed class ProjectPickerForm : Form
             var result = await Task.Run(() => load(token), token);
             if (IsDisposed || cancellation.IsCancellationRequested) return;
             catalog = result; Filter();
-            status.Text = result.Warning ?? $"{catalog.Projects.Count} folders · {catalog.Sessions.Count(s => s.IsProjectless)} chats without project";
+            status.Text = result.Warning ?? $"{catalog.Projects.Count} projects · {catalog.Sessions.Count(s => s.IsProjectless)} chats without project";
         }
         catch (OperationCanceledException) { }
         catch (Exception) { if (!IsDisposed) status.Text = "Sessions not updated. Check Codex and retry Refresh."; }
@@ -90,31 +90,36 @@ public sealed class ProjectPickerForm : Form
 
     private void Filter()
     {
-        var previous = (projects.SelectedItem as SessionProject)?.Directory;
+        var previous = (projects.SelectedItem as SessionProject)?.SelectionKey;
+        var previousChat = (projectChats.SelectedItem as CatalogSession)?.Id;
         var term = search.Text.Trim();
         projects.BeginUpdate(); projects.Items.Clear();
         foreach (var project in catalog.Projects.Where(p => Matches(p, term)
-            || catalog.Sessions.Any(s => !s.IsProjectless && Same(s.WorkingDirectory, p.Directory) && Matches(s, term))))
+            || catalog.Sessions.Any(s => p.Contains(s) && Matches(s, term))))
             projects.Items.Add(project);
         if (projects.Items.Count > 0)
-            projects.SelectedItem = projects.Items.Cast<SessionProject>().FirstOrDefault(p => Same(p.Directory, previous)) ?? projects.Items[0];
+            projects.SelectedItem = projects.Items.Cast<SessionProject>().FirstOrDefault(p => Same(p.SelectionKey, previous)) ?? projects.Items[0];
         projects.EndUpdate();
         Fill(standaloneChats, catalog.Sessions.Where(s => s.IsProjectless && Matches(s, term)));
         FilterProjectChats();
+        if (previousChat is not null && projectChats.Items.Cast<CatalogSession>().FirstOrDefault(s => s.Id == previousChat) is { } selected)
+            projectChats.SelectedItem = selected;
     }
     private void FilterProjectChats()
     {
         var project = projects.SelectedItem as SessionProject;
         var term = search.Text.Trim();
-        Fill(projectChats, catalog.Sessions.Where(s => !s.IsProjectless && Same(s.WorkingDirectory, project?.Directory)
-            && (Matches(project!, term) || Matches(s, term))));
+        Fill(projectChats, catalog.Sessions.Where(s => project is not null && project.Contains(s)
+            && (Matches(project, term) || Matches(s, term))));
         UpdateActions();
     }
     private static bool Same(string? a, string? b) => a is not null && b is not null && a.Equals(b, StringComparison.OrdinalIgnoreCase);
     private static bool Matches(CatalogSession s, string term) => s.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
-        || s.Id.Contains(term, StringComparison.OrdinalIgnoreCase);
+        || s.Id.Contains(term, StringComparison.OrdinalIgnoreCase)
+        || s.WorkingDirectory?.Contains(term, StringComparison.OrdinalIgnoreCase) == true;
     private static bool Matches(SessionProject p, string term) => p.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
-        || p.Directory.Contains(term, StringComparison.OrdinalIgnoreCase);
+        || p.Directory.Contains(term, StringComparison.OrdinalIgnoreCase)
+        || p.RootDirectories.Any(root => root.Contains(term, StringComparison.OrdinalIgnoreCase));
     private static void Fill(ListBox list, IEnumerable<CatalogSession> sessions)
     {
         var previous = (list.SelectedItem as CatalogSession)?.Id;
@@ -127,12 +132,16 @@ public sealed class ProjectPickerForm : Form
     {
         var project = projects.SelectedItem as SessionProject;
         create.Enabled = WithoutProject || project is { Exists: true };
-        resume.Enabled = Guid.TryParse(SelectedChat?.Id, out _) && (WithoutProject || project is { Exists: true });
+        resume.Enabled = SelectedChat is { } chat && Guid.TryParse(chat.Id, out _) && (WithoutProject || ChatDirectoryExists(chat));
         browse.Visible = !WithoutProject;
         detail.Text = WithoutProject ? "New chats use Documents\\Codex\\YYYY-MM-DD\\new-chat (work / outputs)."
             : project is null ? "Select a project folder or use Browse."
+            : SelectedChat is { } selected ? ChatDirectoryExists(selected) ? selected.WorkingDirectory
+                : "Chat folder unavailable: " + selected.WorkingDirectory + " · Browse to its current location."
             : project.Exists ? project.Directory : "Folder unavailable: " + project.Directory + " · Browse to its current location.";
     }
+    private static bool ChatDirectoryExists(CatalogSession chat) => WorkspaceCatalogService.TryNormalize(chat.WorkingDirectory) is { } path
+        && Directory.Exists(path);
     private void NewChat()
     {
         if (WithoutProject) Finish(new(null, IsProjectless: true));

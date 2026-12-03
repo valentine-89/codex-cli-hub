@@ -121,16 +121,22 @@ the shared sessions directory.
 
 ## Distribution boundary
 
-### Desktop project labels (1.12.6)
+### Desktop project grouping (1.12.8)
 
 The workspace catalog reads paginated `project/list` on the same short-lived app-server connection
 as `thread/list`. Both must succeed before replacing the cached catalog. Current API projects own
 names and roots; the retired `local-projects` JSON cache cannot override them or restore deleted
-projects. An exact root with one distinct nonblank label uses that display
-name. Multiple roots remain separate launch choices with their original paths; nested folders do
-not inherit a parent label. Conflicting labels keep the folder name. The picker searches both
-display names and paths and keeps matching projects' chats visible. Chat names still come from
-`thread/list`; no session, directory or Desktop metadata is renamed by this display mapping.
+projects. Current projects form one catalog entry per project ID, even when they have multiple
+roots or share roots with another project. Explicit server assignments take precedence over pending
+Desktop assignments. Unassigned CLI sessions match exact roots, preferring a single-root project,
+then a primary-root match. Unresolved ties remain separate folder entries; no name-based merging
+or arbitrary API-order tie breaking occurs. Nested folders do not inherit a project without an
+assignment. These display memberships are excluded from existing MCP response fields.
+The picker searches names, all project roots, chat titles and chat cwd values. Refresh retains
+selection by project ID and chat ID. New chat uses the first available project root (otherwise the
+primary root is displayed as unavailable); Resume always uses the selected chat's own cwd and checks
+its availability independently. Rootless projects retain assigned chats for display and Browse.
+Chat names still come from `thread/list`; no session, directory or Desktop metadata is renamed.
 Only assignments explicitly pending Desktop migration may use a legacy project ID, mapped to an
 existing API project for the same shared home. Owner-scoped projectless outputs are read only when
 their owner is unambiguous. Multiple owner entries are never combined. The metadata-only managed

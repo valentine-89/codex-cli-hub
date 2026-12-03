@@ -6,6 +6,15 @@ public sealed record SessionProject(string Directory, DateTime LastUsedUtc, int 
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public string? DisplayName { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ProjectId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> RootDirectories { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SelectionKey => ProjectId is null ? "folder:" + Directory : "project:" + ProjectId;
+    public bool Contains(CatalogSession session) => !session.IsProjectless && (ProjectId is not null
+        ? ProjectId.Equals(session.CatalogProjectId, StringComparison.Ordinal)
+        : session.CatalogProjectId is null && Directory.Equals(session.WorkingDirectory, StringComparison.OrdinalIgnoreCase));
     public string Name => !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName
         : Path.GetFileName(Path.TrimEndingDirectorySeparator(Directory)) is { Length: > 0 } name ? name : Directory;
     public override string ToString() => Name + "  —  " + Directory + (Exists ? "" : "  — no longer exists");

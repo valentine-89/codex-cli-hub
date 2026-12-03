@@ -5,6 +5,10 @@ namespace CodexAccountManager.Core;
 public sealed record CatalogSession(string Id, string Title, string? WorkingDirectory, DateTime UpdatedUtc,
     string? ProjectId = null, bool IsProjectless = false)
 {
+    // Display membership may come from a pending Desktop migration or cwd inference.
+    // Keep the RPC projectId and original resume target in the public response intact.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? CatalogProjectId { get; init; }
     public override string ToString() => $"{UpdatedUtc.ToLocalTime():dd/MM/yyyy HH:mm}  —  {Title}";
 }
 
@@ -147,7 +151,33 @@ public sealed class WorkspaceCatalogService(Logger? logger = null)
                 && (session.IsProjectless || projectless.Contains(session.Id) || string.IsNullOrWhiteSpace(session.WorkingDirectory)
                     || path is not null && (Within(path, chatRoot) || DesktopChatWorkspace.RecognizedRoot(path) is not null
                         || projectlessDirectories.Contains(path)));
-            normalized.Add(session with { WorkingDirectory = path ?? session.WorkingDirectory, IsProjectless = noProject });
+            var catalogProjectId = noProject || currentProjects is null ? null
+                : projectId is not null ? projectRoots.ContainsKey(projectId) ? projectId : null
+                : InferProject(path);
+            normalized.Add(session with { WorkingDirectory = path ?? session.WorkingDirectory, IsProjectless = noProject,
+                CatalogProjectId = catalogProjectId });
+        }
+        if (currentProjects is not null)
+        {
+            var grouped = new List<SessionProject>();
+            foreach (var project in currentProjects)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var paths = projectRoots[project.Id];
+                var members = normalized.Where(s => s.CatalogProjectId == project.Id).ToArray();
+                // Prefer the primary root for New chat, or another available root if it is offline.
+                // Resume always uses the selected session's own cwd.
+                var directory = paths.FirstOrDefault(WorkspacePaths.Exists) ?? paths.FirstOrDefault()
+                    ?? members.Select(s => s.WorkingDirectory).OfType<string>().FirstOrDefault() ?? "";
+                grouped.Add(new(directory, members.Select(s => s.UpdatedUtc).DefaultIfEmpty(DateTime.UnixEpoch).Max(),
+                    members.Length, WorkspacePaths.Exists(directory))
+                    { ProjectId = project.Id, DisplayName = project.Name, RootDirectories = paths });
+            }
+            foreach (var group in normalized.Where(s => !s.IsProjectless && s.CatalogProjectId is null
+                && s.WorkingDirectory is not null).GroupBy(s => s.WorkingDirectory!, StringComparer.OrdinalIgnoreCase))
+                grouped.Add(new(group.Key, group.Max(s => s.UpdatedUtc), group.Count(), WorkspacePaths.Exists(group.Key)));
+            return new(grouped.OrderByDescending(p => p.Exists).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.SelectionKey, StringComparer.OrdinalIgnoreCase).ToArray(), normalized, warning);
         }
         var folders = new Dictionary<string, SessionProject>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots) folders[root] = new(root, DateTime.UnixEpoch, 0, Directory.Exists(root));
@@ -165,6 +195,19 @@ public sealed class WorkspaceCatalogService(Logger? logger = null)
             ? p with { DisplayName = names.Single() } : p);
         return new(namedFolders.OrderByDescending(p => p.Exists).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.Directory, StringComparer.OrdinalIgnoreCase).ToArray(), normalized, warning);
+
+        string? InferProject(string? path)
+        {
+            if (path is null) return null;
+            var candidates = projectRoots.Where(p => p.Value.Contains(path, StringComparer.OrdinalIgnoreCase)).ToArray();
+            // Desktop prefers a dedicated single-root project, then a primary-root match.
+            // Leave ties unassigned rather than guess from API ordering or display names.
+            var dedicated = candidates.Where(p => p.Value.Length == 1).ToArray();
+            if (dedicated.Length > 0) candidates = dedicated;
+            var primary = candidates.Where(p => string.Equals(p.Value.FirstOrDefault(), path, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (primary.Length > 0) candidates = primary;
+            return candidates.Length == 1 ? candidates[0].Key : null;
+        }
 
         void AddPaths(JsonElement value, string key)
         {
