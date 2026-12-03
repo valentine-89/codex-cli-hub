@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.9 — 2026-12-03
+
+- Show only project names in the picker column; retain paths in the details and search.
+- Order projects by their most recently updated chat, including activity across multiple roots. Projects without chats appear last. Refresh preserves the selected project and chat when rows move.
+
 ## 1.12.8 — 2026-12-03
 
 - Group current Desktop projects by project ID across all their roots. Honor server assignments and explicitly pending Desktop migration assignments, including projects sharing a directory.

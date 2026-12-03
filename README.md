@@ -7,7 +7,8 @@ Từ **v1.11.0**, app có MCP điều khiển quota và phiên CLI qua stdio/nam
 Không cần computer-use hoặc mở khóa màn hình. Khi GUI đóng, bridge chạy nền; máy vẫn cần bật và không sleep.
 Cài bằng `pwsh -File ./scripts/install-mcp.ps1`.
 
-**v1.12.8:** Gom các thư mục thuộc cùng một project Desktop thành một mục, dùng gán project của từng phiên để phân biệt các project dùng chung thư mục. Sửa trường hợp “Thiet ke mach” bị tách khỏi “Thiết kế mạch VSYS”. Tìm kiếm nhận diện cả thư mục phụ; Refresh giữ phiên đã chọn và Resume dùng đúng đường dẫn của phiên.
+**v1.12.9:** Cột project chỉ hiển thị tên, sắp theo thời điểm cập nhật phiên gần nhất của mỗi project. Chat mới hoặc chat vừa được tiếp tục đưa project lên đầu; project chưa có chat nằm cuối. Đường dẫn vẫn có trong phần chi tiết và dùng được khi tìm kiếm.
+Gom các thư mục thuộc cùng một project Desktop thành một mục, dùng gán project của từng phiên để phân biệt các project dùng chung thư mục. Tìm kiếm nhận diện cả thư mục phụ; Refresh giữ phiên đã chọn và Resume dùng đúng đường dẫn của phiên.
 Đọc metadata workspace từ `.codex-global-state.sqlite`; file JSON cũ không ghi đè dữ liệu mới. Đọc tên/đường dẫn dự án qua API hiện tại; giữ danh sách thành công gần nhất nếu API lỗi. Nhấn Refresh trong cửa sổ chọn phiên để cập nhật.
 Đã kiểm thử CLI **0.173.0** và Desktop backend **0.173.0-alpha.4.1**, schema **64**. Danh sách dự án yêu cầu API `project/list`; không tự quay về cache JSON cũ khi API không hỗ trợ.
 

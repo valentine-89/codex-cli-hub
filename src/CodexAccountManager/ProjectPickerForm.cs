@@ -25,6 +25,7 @@ public sealed class ProjectPickerForm : Form
     public ProjectPickerForm(string accountName, Func<CancellationToken, Task<WorkspaceCatalog>> load)
     {
         this.load = load;
+        projects.DisplayMember = nameof(SessionProject.Name);
         Theme.SetupDialog(this, "Open CLI · " + accountName, new Size(860, 510));
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(22, 16, 22, 16), ColumnCount = 1, RowCount = 5 };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.Scale(38)));
@@ -94,7 +95,7 @@ public sealed class ProjectPickerForm : Form
         var previousChat = (projectChats.SelectedItem as CatalogSession)?.Id;
         var term = search.Text.Trim();
         projects.BeginUpdate(); projects.Items.Clear();
-        foreach (var project in catalog.Projects.Where(p => Matches(p, term)
+        foreach (var project in catalog.Projects.OrderByDescending(p => p.LastUsedUtc).Where(p => Matches(p, term)
             || catalog.Sessions.Any(s => p.Contains(s) && Matches(s, term))))
             projects.Items.Add(project);
         if (projects.Items.Count > 0)

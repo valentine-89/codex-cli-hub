@@ -132,7 +132,9 @@ Desktop assignments. Unassigned CLI sessions match exact roots, preferring a sin
 then a primary-root match. Unresolved ties remain separate folder entries; no name-based merging
 or arbitrary API-order tie breaking occurs. Nested folders do not inherit a project without an
 assignment. These display memberships are excluded from existing MCP response fields.
-The picker searches names, all project roots, chat titles and chat cwd values. Refresh retains
+The picker column shows names only and orders projects by their latest chat update (1.12.9),
+with projects without chats last. Paths remain in the details and search. The picker searches
+names, all project roots, chat titles and chat cwd values. Refresh retains
 selection by project ID and chat ID. New chat uses the first available project root (otherwise the
 primary root is displayed as unavailable); Resume always uses the selected chat's own cwd and checks
 its availability independently. Rootless projects retain assigned chats for display and Browse.

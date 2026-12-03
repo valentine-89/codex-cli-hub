@@ -1,4 +1,12 @@
-# Validation — v1.12.8, 2026-12-03
+# Validation — v1.12.9, 2026-12-03
+
+- **108/108 existing .NET regression tests passed.** Release build completed with zero warnings/errors.
+- Inspected the WinForms picker with the live catalog: all 32 project rows render only their names
+  and follow descending latest-chat timestamps, with two projects without chats at the end.
+  “Thiết kế mạch VSYS” retains all 19 chats. Paths remain available in details and search;
+  this release changes only picker presentation and leaves the catalog/MCP response contract intact.
+
+## Previous validation — v1.12.8, 2026-12-03
 
 - **108/108 .NET regression tests and 4/4 Python maintenance tests passed.** New coverage
   reproduces 18 pending Desktop assignments plus one unassigned CLI session with three projects
