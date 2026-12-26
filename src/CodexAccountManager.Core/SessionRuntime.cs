@@ -184,31 +184,64 @@ public static class RolloutStatus
 {
     public static string? Find(string sharedHome, string? threadId)
     {
-        if (!Guid.TryParse(threadId, out _)) return null;
-        var sessions = Path.Combine(PathSafety.Canonical(sharedHome), "sessions");
-        PathSafety.NoReparseAncestors(sessions);
-        if (!Directory.Exists(sessions)) return null;
-        // Traverse only the known year/month/day layout; do not follow directory links.
-        foreach (var year in Directory.EnumerateDirectories(sessions).OrderDescending())
-        foreach (var month in OrdinaryChildren(year))
-        foreach (var day in OrdinaryChildren(month))
-        foreach (var file in Directory.EnumerateFiles(day, "*" + threadId + "*.jsonl*")
-            .Where(p => p.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".jsonl.zst", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(p => p.EndsWith(".zst", StringComparison.OrdinalIgnoreCase)))
-        { PathSafety.NoReparseAncestors(file); return file; }
-        return null;
+        using var stream = OpenIndexed(sharedHome, threadId, out var path);
+        return stream is null ? null : path;
     }
-    private static IEnumerable<string> OrdinaryChildren(string path)
+
+    // A thread may have several rollouts, including older files with the same
+    // session_meta.id. Only Codex's current active row identifies the right one.
+    private static Stream? OpenIndexed(string sharedHome, string? threadId, out string? path)
     {
-        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) yield break;
-        foreach (var child in Directory.EnumerateDirectories(path))
-            if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0) yield return child;
+        path = null;
+        if (!Guid.TryParse(threadId, out var id)) return null;
+        var key = id.ToString();
+        try
+        {
+            var home = PathSafety.Canonical(sharedHome);
+            var sessions = Path.Combine(home, "sessions");
+            string? stored;
+            using (var db = new NativeSqlite(Path.Combine(home, "state_5.sqlite")))
+            {
+                var rows = db.Query("SELECT rollout_path FROM threads WHERE id=? AND archived=0", key);
+                if (rows.Count != 1) return null;
+                stored = rows[0][0];
+            }
+            if (string.IsNullOrWhiteSpace(stored)) return null;
+            var logical = PathSafety.Canonical(stored.StartsWith(@"\\?\", StringComparison.Ordinal) ? stored[4..] : stored);
+            if (!logical.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)
+                && !logical.EndsWith(".jsonl.zst", StringComparison.OrdinalIgnoreCase)) return null;
+            if (!PathSafety.Within(logical, sessions))
+            {
+                // Older records can name a profile's sessions junction. Verify
+                // its target and only open the corresponding shared file.
+                var link = new FileInfo(logical).Directory;
+                while (link is not null && !link.Name.Equals("sessions", StringComparison.OrdinalIgnoreCase))
+                    link = link.Parent;
+                if (link?.Parent is not { } profile || !Guid.TryParseExact(profile.Name, "N", out _)
+                    || !string.Equals(profile.Parent?.Name, "profiles", StringComparison.OrdinalIgnoreCase)) return null;
+                PathSafety.OrdinaryDirectory(profile.FullName);
+                new JunctionService().Verify(link.FullName, sessions);
+                logical = Path.Combine(sessions, Path.GetRelativePath(link.FullName, logical));
+            }
+            PathSafety.NoReparseAncestors(logical);
+            path = RolloutFile.Resolve(logical);
+            return path is null ? null : RolloutFile.OpenVerified(path, key);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+            or ArgumentException or System.ComponentModel.Win32Exception)
+        {
+            // Fail closed for resume and leave other session rows readable.
+            return null;
+        }
     }
     public static object Read(string sharedHome, string? threadId)
     {
-        var path = Find(sharedHome, threadId);
-        if (path is null) return new { status = "unknown", lastEventAt = (string?)null };
-        var events = Tail(path);
+        using var stream = OpenIndexed(sharedHome, threadId, out _);
+        static object Unknown() => new { status = "unknown", lastEventAt = (string?)null };
+        if (stream is null) return Unknown();
+        string[] events;
+        try { events = Tail(stream); }
+        catch (IOException) { return Unknown(); }
         JsonElement? limits = null;
         string? timestamp = null, final = null, status = null, error = null;
         foreach (var line in events)
@@ -217,7 +250,7 @@ public static class RolloutStatus
             {
                 using var doc = JsonDocument.Parse(line);
                 var value = doc.RootElement;
-                if (!value.TryGetProperty("payload", out var payload)) continue;
+                if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("payload", out var payload)) continue;
                 timestamp = CodexThreadReader.Text(value, "timestamp") ?? timestamp;
                 if (CodexThreadReader.Text(value, "type") != "event_msg") continue;
                 switch (CodexThreadReader.Text(payload, "type"))
@@ -243,6 +276,10 @@ public static class RolloutStatus
     public static string[] Tail(string path)
     {
         using var stream = RolloutFile.OpenRead(path);
+        return Tail(stream);
+    }
+    private static string[] Tail(Stream stream)
+    {
         const int capacity = 1024 * 1024;
         var ring = new byte[capacity]; var offset = 0; long length = 0;
         if (stream.CanSeek)
@@ -269,10 +306,9 @@ public static class RolloutStatus
     }
     public static JsonElement? LastContext(string sharedHome, string? threadId)
     {
-        var path = Find(sharedHome, threadId);
-        if (path is null) return null;
+        using var stream = OpenIndexed(sharedHome, threadId, out _);
+        if (stream is null) return null;
         // Context may precede a large tool output. Stream without retaining the history.
-        using var stream = RolloutFile.OpenRead(path);
         using var reader = new StreamReader(stream);
         JsonElement? context = null;
         while (reader.ReadLine() is { } line)
@@ -281,7 +317,9 @@ public static class RolloutStatus
             try
             {
                 using var doc = JsonDocument.Parse(line);
-                if (CodexThreadReader.Text(doc.RootElement, "type") == "turn_context") context = doc.RootElement.GetProperty("payload").Clone();
+                if (CodexThreadReader.Text(doc.RootElement, "type") == "turn_context"
+                    && doc.RootElement.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object)
+                    context = payload.Clone();
             }
             catch (JsonException) { }
         }

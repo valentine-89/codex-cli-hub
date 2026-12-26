@@ -7,10 +7,12 @@ Từ **v1.11.0**, app có MCP điều khiển quota và phiên CLI qua stdio/nam
 Không cần computer-use hoặc mở khóa màn hình. Khi GUI đóng, bridge chạy nền; máy vẫn cần bật và không sleep.
 Cài bằng `pwsh -File ./scripts/install-mcp.ps1`.
 
-**v1.12.9:** Cột project chỉ hiển thị tên, sắp theo thời điểm cập nhật phiên gần nhất của mỗi project. Chat mới hoặc chat vừa được tiếp tục đưa project lên đầu; project chưa có chat nằm cuối. Đường dẫn vẫn có trong phần chi tiết và dùng được khi tìm kiếm.
+**v1.12.10** sửa lỗi hiển thị trạng thái, câu trả lời cuối và cấu hình Resume khi Codex lưu nhiều file cho cùng một phiên. Manager đọc đúng đường dẫn trong `threads.rollout_path` và đối chiếu ID bên trong file. Nếu chưa xác minh được file, trạng thái từ lịch sử là `unknown` và Manager không dùng cấu hình từ file cũ. Việc đọc này không sửa database hoặc lịch sử.
+
+Cột project chỉ hiển thị tên, sắp theo thời điểm cập nhật phiên gần nhất của mỗi project. Chat mới hoặc chat vừa được tiếp tục đưa project lên đầu. Project chưa có chat nằm cuối. Đường dẫn vẫn có trong phần chi tiết và dùng được khi tìm kiếm.
 Gom các thư mục thuộc cùng một project Desktop thành một mục, dùng gán project của từng phiên để phân biệt các project dùng chung thư mục. Tìm kiếm nhận diện cả thư mục phụ; Refresh giữ phiên đã chọn và Resume dùng đúng đường dẫn của phiên.
 Đọc metadata workspace từ `.codex-global-state.sqlite`; file JSON cũ không ghi đè dữ liệu mới. Đọc tên/đường dẫn dự án qua API hiện tại; giữ danh sách thành công gần nhất nếu API lỗi. Nhấn Refresh trong cửa sổ chọn phiên để cập nhật.
-Đã kiểm thử CLI **0.173.0** và Desktop backend **0.173.0-alpha.4.1**, schema **64**. Danh sách dự án yêu cầu API `project/list`; không tự quay về cache JSON cũ khi API không hỗ trợ.
+Đã kiểm thử CLI **0.180.0** và Desktop backend **0.180.0-alpha.5.1**, schema **64**. Danh sách dự án yêu cầu API `project/list`. Manager không tự quay về cache JSON cũ khi API không hỗ trợ.
 
 Manager liệt kê các phiên Codex trong kho cục bộ dùng chung. Cuộc trò chuyện **Work hoặc dots** lưu trên dịch vụ đám mây có lịch sử riêng, kể cả khi chúng sửa file trên máy; mở lại trong đúng Work/dot và tài khoản trên Desktop. Không nhập các cuộc trò chuyện này vào database CLI để làm chúng xuất hiện trong Manager. Xem [hướng dẫn lịch sử Work và Codex](https://learn.chatgpt.com/docs/reference/troubleshooting).
 
@@ -280,8 +282,8 @@ junction mới xóa thư mục app. Không giả định mọi công cụ recurs
 
 ## Kiểm tra và sửa đường dẫn phiên (1.12.2)
 
-Phạm vi hiện tại: CLI **0.172.0**, Desktop backend **0.171.0-alpha.13.2**, `state_5.sqlite`
-đến migration **64**. Dùng `winsqlite3.dll` có sẵn trên Windows; không cần Python hoặc SQLite CLI.
+Đã kiểm tra với CLI **0.180.0**, Desktop backend **0.180.0-alpha.5.1** và `state_5.sqlite`
+đến migration **64**. Manager dùng `winsqlite3.dll` có sẵn trên Windows, không cần Python hoặc SQLite CLI.
 Schema/database/trigger không nhận diện được sẽ chặn ghi, không tự chọn tương thích bản cũ.
 Codex có thể giữ đường dẫn `.jsonl` trong SQLite dù file trên đĩa đã thành `.jsonl.zst`.
 Manager kiểm tra cả hai dạng, ưu tiên JSONL đang hoạt động; định dạng nén không bị coi là mất file.

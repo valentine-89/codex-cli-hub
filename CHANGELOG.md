@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.10 — 2026-12-26
+
+- Fix stale session status, final replies and saved Resume settings when multiple rollout files share a thread ID. Follow Codex's active SQLite path and verify the file header before reading.
+- Support plain and Zstandard rollouts, including paths through a verified profile junction. Unavailable or invalid entries yield unknown rollout status and no saved context. No history migration or MCP parameter changes are needed.
+- Validate CLI 0.180.0 and Desktop backend 0.180.0-alpha.5.1 on schema 64. Pin CI to CLI 0.180.0.
+
 ## 1.12.9 — 2026-12-03
 
 - Show only project names in the picker column; retain paths in the details and search.

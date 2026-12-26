@@ -51,7 +51,7 @@ public sealed class SessionStoreMaintenance
             {
                 if (!PathSafety.Within(repair.CanonicalPath, home) || !PathSafety.Within(repair.PhysicalPath ?? repair.CanonicalPath, home))
                     throw new IOException("Repair target is outside the shared store.");
-                pins.Add(VerifyHeader(repair.PhysicalPath ?? repair.CanonicalPath, repair.ThreadId, lockFile: true));
+                pins.Add(RolloutFile.OpenVerified(repair.PhysicalPath ?? repair.CanonicalPath, repair.ThreadId, lockFile: true));
             }
             using var db = new NativeSqlite(database, write: true);
             db.Query("BEGIN IMMEDIATE");
@@ -158,7 +158,7 @@ public sealed class SessionStoreMaintenance
                 }
                 else canonical = path;
                 if (!PathSafety.Within(canonical, Path.Combine(home, folder))) throw new IOException("Path is outside the expected shared session directory.");
-                using var file = VerifyHeader(canonical, id);
+                using var file = RolloutFile.OpenVerified(canonical, id);
                 if (managedAlias)
                     repairs.Add(new(id, previous, canonical, archived, RolloutFile.Resolve(previous) is null, RolloutFile.Resolve(canonical)));
             }
@@ -172,28 +172,6 @@ public sealed class SessionStoreMaintenance
             }
         }
         return new(schemaVersion, count, repairs, issues);
-    }
-
-    private static Stream VerifyHeader(string path, string threadId, bool lockFile = false)
-    {
-        var stream = RolloutFile.OpenRead(path, lockFile);
-        try
-        {
-            using var reader = new StreamReader(stream, leaveOpen: true);
-            var header = new System.Text.StringBuilder();
-            while (reader.Read() is var ch && ch >= 0 && ch != '\n')
-            {
-                if (header.Length >= 16 * 1024 * 1024) throw new IOException("Session metadata is too large.");
-                header.Append((char)ch);
-            }
-            using var doc = JsonDocument.Parse(header.ToString());
-            if (CodexThreadReader.Text(doc.RootElement, "type") != "session_meta"
-                || !doc.RootElement.TryGetProperty("payload", out var meta)
-                || !string.Equals(CodexThreadReader.Text(meta, "id"), threadId, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Session file ID does not match the database.");
-            return stream;
-        }
-        catch { stream.Dispose(); throw; }
     }
 
     public static void EnsureCodexClosed()

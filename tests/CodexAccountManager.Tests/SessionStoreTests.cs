@@ -272,8 +272,78 @@ internal static class SessionStoreTests
             Check(RolloutStatus.Find(f.Home, session.ThreadId) == session.CanonicalPath + ".zst", "Compressed chat cannot be resumed");
             Check(RolloutStatus.LastContext(f.Home, session.ThreadId)!.Value.GetRawText() == context, "Saved policy/model changed");
             Check(JsonSerializer.Serialize(RolloutStatus.Read(f.Home, session.ThreadId)) == status, "Completion state changed");
-            File.WriteAllText(session.CanonicalPath, "new live transcript\n");
+            File.WriteAllText(session.CanonicalPath, Header(session.ThreadId) + "new live transcript\n");
             Check(RolloutStatus.Find(f.Home, session.ThreadId) == session.CanonicalPath, "Stale compressed copy preferred over live file");
+        });
+        Test("status and saved context follow the active SQLite rollout across same-ID files and WAL updates", () =>
+        {
+            var f = new StoreFixture(testRoot); var session = f.Thread(f.Profile());
+            var id = session.ThreadId;
+            var current = Path.Combine(f.Home, "sessions", "2026", "11", "22", $"rollout-{id}_{Guid.NewGuid()}.jsonl");
+            Directory.CreateDirectory(Path.GetDirectoryName(current)!);
+            File.WriteAllText(session.CanonicalPath, Header(id) + Record("low", "turn_aborted"));
+            File.WriteAllText(current, Header(id) + Record("high", "task_complete") + "[]\n{\"type\":\"turn_context\"}\n", new UTF8Encoding(true));
+            Compress(current);
+            File.SetLastWriteTimeUtc(session.CanonicalPath, DateTime.UtcNow.AddDays(1));
+            using var db = f.Db();
+            db.Query("PRAGMA journal_mode=WAL");
+            db.Query("UPDATE threads SET rollout_path=?", @"\\?\" + current);
+            var state = JsonSerializer.SerializeToElement(RolloutStatus.Read(f.Home, id));
+            Check(state.GetProperty("status").GetString() == "completed" && state.GetProperty("finalMessage").GetString() == "done",
+                "An older plain rollout overrode the selected compressed file");
+            Check(RolloutStatus.LastContext(f.Home, id)!.Value.GetProperty("effort").GetString() == "high", "Stale context");
+            Check(RolloutStatus.Find(f.Home, id) == current + ".zst", "Wrong physical file");
+            Check(RolloutStatus.Find(f.Home, Guid.Parse(id).ToString("N")) == current + ".zst", "Inconsistent ID normalization");
+            db.Query("UPDATE threads SET rollout_path=?", current + ".zst");
+            Check(RolloutStatus.Find(f.Home, id) == current + ".zst", "Explicit compressed path ignored");
+            db.Query("UPDATE threads SET rollout_path=?", @"\\?\" + session.PreviousPath);
+            Check(RolloutStatus.Find(f.Home, id) == session.CanonicalPath
+                && RolloutStatus.LastContext(f.Home, id)!.Value.GetProperty("effort").GetString() == "low",
+                "Committed profile path change was not observed");
+            Check(f.Path(id) == @"\\?\" + session.PreviousPath, "Reading status rewrote the index");
+        });
+        Test("stale rollouts cannot impersonate missing, unindexed, archived or mismatched sessions", () =>
+        {
+            var f = new StoreFixture(testRoot); var session = f.Thread(f.Profile()); var id = session.ThreadId;
+            File.AppendAllText(session.CanonicalPath, Record("low", "turn_aborted"));
+            using var db = f.Db();
+            void Unavailable()
+            {
+                Check(RolloutStatus.Find(f.Home, id) is null && RolloutStatus.LastContext(f.Home, id) is null
+                    && JsonSerializer.SerializeToElement(RolloutStatus.Read(f.Home, id)).GetProperty("status").GetString() == "unknown",
+                    "Read unverified rollout data");
+            }
+            var other = Path.Combine(Path.GetDirectoryName(session.CanonicalPath)!, $"rollout-{id}_other.jsonl");
+            db.Query("UPDATE threads SET rollout_path=?", other);
+            Unavailable();
+            File.WriteAllText(other, Header(Guid.NewGuid().ToString()) + Record("high", "task_complete"));
+            Unavailable();
+            File.WriteAllText(other, "invalid header\n");
+            Unavailable();
+            db.Query("UPDATE threads SET rollout_path=?,archived=1", session.CanonicalPath);
+            Unavailable();
+            db.Query("DELETE FROM threads");
+            Unavailable();
+        });
+        Test("status refuses outside files, redirected profiles and locked databases without scanning for alternatives", () =>
+        {
+            var f = new StoreFixture(testRoot); var profile = f.Profile(); var session = f.Thread(profile);
+            var outside = Path.Combine(f.Root, "rollout-" + session.ThreadId + ".jsonl");
+            File.WriteAllText(outside, Header(session.ThreadId) + Record("low", "turn_aborted"));
+            using var db = f.Db();
+            db.Query("UPDATE threads SET rollout_path=?", outside);
+            Check(RolloutStatus.Find(f.Home, session.ThreadId) is null, "Read outside file");
+            db.Query("UPDATE threads SET rollout_path=?", session.PreviousPath);
+            var link = Path.Combine(profile, "sessions"); var junctions = new JunctionService();
+            junctions.Remove(link, Path.Combine(f.Home, "sessions"));
+            Check(RolloutStatus.Find(f.Home, session.ThreadId) is null, "Used detached profile");
+            junctions.Create(link, Path.Combine(f.Home, "archived_sessions"));
+            Check(RolloutStatus.Find(f.Home, session.ThreadId) is null, "Used redirected junction");
+            db.Query("UPDATE threads SET rollout_path=?", session.CanonicalPath);
+            db.Query("BEGIN EXCLUSIVE");
+            try { Check(RolloutStatus.Find(f.Home, session.ThreadId) is null, "Locked DB fell back to filename scan"); }
+            finally { db.Query("ROLLBACK"); }
+            Check(RolloutStatus.Find(f.Home, session.ThreadId) == session.CanonicalPath, "Status did not recover after unlock");
         });
         Test("compressed tail stays bounded and drops partial records", () =>
         {
@@ -283,6 +353,10 @@ internal static class SessionStoreTests
             Check(plain.SequenceEqual(RolloutStatus.Tail(session.CanonicalPath + ".zst")) && plain.SequenceEqual(new[] { "complete" }), "Compressed tail includes truncated data");
         });
     }
+    private static string Header(string id) => JsonSerializer.Serialize(new { type = "session_meta", payload = new { id } }) + "\n";
+    private static string Record(string effort, string eventType) =>
+        JsonSerializer.Serialize(new { type = "turn_context", payload = new { effort } }) + "\n"
+        + JsonSerializer.Serialize(new { type = "event_msg", payload = new { type = eventType, last_agent_message = "done" } }) + "\n";
     private static void Compress(string path)
     {
         using var compressor = new Compressor();

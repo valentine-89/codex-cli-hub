@@ -1125,13 +1125,14 @@ Test("rollout completion corrects stale managed state and does not treat quota f
     var record = new CliSessionRecord { ThreadId = Guid.NewGuid().ToString(), WorkingDirectory = f.App };
     var day = Path.Combine(f.Shared, "2026", "10", "03"); Directory.CreateDirectory(day);
     var path = Path.Combine(day, "rollout-" + record.ThreadId + ".jsonl");
+    var header = f.IndexRollout(record.ThreadId, path);
     runtime.Save(record);
     runtime.Write(runtime.PathFor(record.Id, ".state.json"), new { status = "active", lastEventAt = "2026-10-03T00:00:00Z", lastMessage = (string?)null, pendingRequests = new object[0] });
-    File.WriteAllText(path, JsonSerializer.Serialize(new { timestamp = "2026-10-03T01:00:00Z", type = "event_msg",
+    File.WriteAllText(path, header + JsonSerializer.Serialize(new { timestamp = "2026-10-03T01:00:00Z", type = "event_msg",
         payload = new { type = "task_complete", last_agent_message = "Finished package", error = (object?)null } }) + "\n");
     var state = runtime.ReadState(record, f.Settings.DefaultCodexHome);
     Assert(state.GetProperty("status").GetString() == "completed" && state.GetProperty("lastMessage").GetString() == "Finished package", "Completion remained active");
-    File.WriteAllText(path, JsonSerializer.Serialize(new { timestamp = "2026-10-03T01:00:00Z", type = "event_msg",
+    File.WriteAllText(path, header + JsonSerializer.Serialize(new { timestamp = "2026-10-03T01:00:00Z", type = "event_msg",
         payload = new { type = "task_complete", last_agent_message = (string?)null, error = new { message = "Usage limit", codex_error_info = "usage_limit_exceeded" } } }) + "\n");
     state = runtime.ReadState(record, f.Settings.DefaultCodexHome);
     Assert(state.GetProperty("status").GetString() == "failed" && state.GetProperty("error").GetString() == "Usage limit", "Quota failure counted as completion");
@@ -1181,7 +1182,8 @@ tests.Add(("managed CLI resume, send, approval, steer, interrupt and stop use pe
     using var current = System.Diagnostics.Process.GetCurrentProcess();
     var record = runtime.Track(current, account.Id, f.App, "00000000-0000-0000-0000-000000000003", "managed");
     var day = Path.Combine(f.Shared, "2026", "10", "03"); Directory.CreateDirectory(day);
-    File.WriteAllText(Path.Combine(day, "rollout-" + record.ThreadId + ".jsonl"), JsonSerializer.Serialize(new { type = "turn_context", payload = new { model = "fixture-model", effort = "high", approval_policy = "never", sandbox_policy = new { type = "danger-full-access" } } }) + "\n");
+    var rollout = Path.Combine(day, "rollout-" + record.ThreadId + ".jsonl");
+    File.WriteAllText(rollout, f.IndexRollout(record.ThreadId!, rollout) + JsonSerializer.Serialize(new { type = "turn_context", payload = new { model = "fixture-model", effort = "high", approval_policy = "never", sandbox_policy = new { type = "danger-full-access" } } }) + "\n");
     var deps = new Dependencies(null, null, false, Environment.ProcessPath!);
     var info = ManagedCliHost.StartInfo(Environment.ProcessPath!, f.Path(account), f.App, f.App);
     Assert(!info.Environment.ContainsKey("OPENAI_API_KEY") && info.Environment["CODEX_HOME"] == f.Path(account), "Inherited authentication overrides");
@@ -1266,6 +1268,12 @@ sealed class Fixture
         Settings = new() { DefaultCodexHome = home, WorkingDirectory = App }; Service = new(App, Junctions, () => { });
     }
     public Account Create(string name) => Service.Create(name, "", Settings);
+    public string IndexRollout(string id, string path)
+    {
+        using var db = new NativeSqlite(System.IO.Path.Combine(Settings.DefaultCodexHome, "state_5.sqlite"), write: true);
+        db.Query("INSERT INTO threads(id,rollout_path) VALUES(?,?)", id, path);
+        return JsonSerializer.Serialize(new { type = "session_meta", payload = new { id } }) + "\n";
+    }
     public string Path(Account a) => PathSafety.Profile(App, a);
     public string Link(Account a) => System.IO.Path.Combine(Path(a), "sessions");
 }

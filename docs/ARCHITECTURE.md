@@ -144,6 +144,17 @@ existing API project for the same shared home. Owner-scoped projectless outputs 
 their owner is unambiguous. Multiple owner entries are never combined. The metadata-only managed
 resume request sets `excludeTurns=true`, avoiding a full history response.
 
+### Session status and Resume context (1.12.10)
+
+Multiple files can carry the same `session_meta.payload.id`. For each status or saved-context read,
+Manager queries the active thread's `rollout_path` in `state_5.sqlite` through a read-only connection.
+It closes the connection before opening the transcript. A profile alias must point to the shared
+`sessions` directory through a verified junction. Both plain and Zstandard files are checked for
+the expected thread ID. The reader keeps the verified stream open for the tail or context scan.
+An unavailable index, archived row, missing file or invalid header yields unknown rollout status
+and no saved context. Manager never searches by filename or modification time for a substitute.
+The project picker still lists chats through the app-server API.
+
 ### Shared-session maintenance (1.12.0)
 
 `--session-store-audit` reads `state_5.sqlite` in a read transaction. `--session-store-repair`
@@ -152,7 +163,7 @@ dependency. Supported migrations 59–64, required column types and known trigge
 before writes. The repair command checks the current paginated API before updates, then optionally
 verifies visibility with `--verify-api`. Audit never starts an app-server. Unknown state database
 generations, failed migrations and trigger changes fail closed.
-The current integration targets are CLI 0.170.0 and Desktop backend 0.171.0-alpha.13. Migrations
+The current integration targets are CLI 0.180.0 and Desktop backend 0.180.0-alpha.5.1. Migrations
 62–64 add attached-parent metadata, session model IDs and interactive-listing indexes; they do not
 change the path columns or introduce path-update triggers.
 

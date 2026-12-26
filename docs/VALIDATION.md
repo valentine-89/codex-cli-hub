@@ -1,4 +1,22 @@
-# Validation — v1.12.9, 2026-12-03
+# Validation — v1.12.10, 2026-12-26
+
+- **111/111 .NET tests and 4/4 Python maintenance tests passed.** The Release build produced
+  zero warnings and errors. Regression cases cover multiple files with the same thread ID,
+  changes committed through WAL, compressed and uncompressed paths, invalid headers, missing
+  files, archived rows, redirected junctions, database locking and recovery.
+- In a read-only comparison, CLI **0.180.0** and Desktop backend **0.180.0-alpha.5.1** agreed
+  on all 144 active chats, 91 archived chats and 32 projects on schema 64. Two active chats had
+  several rollouts each. Manager now selects the indexed file in both cases. Last event times,
+  completion status and saved effort matched the current files, including one chat that previously
+  appeared interrupted.
+- Checked 612 SQLite rows through the new resolver. It located all 433 accessible active files
+  and excluded 173 archived rows and six detached profile paths. Those six pre-existing broken
+  paths require separate offline maintenance. The check did not repair any live data.
+- Both binaries passed the plain and compressed fixture runs, including cross-profile Resume,
+  guarded profile removal, archive/unarchive, transcript hashes and repeat repair. No real
+  conversations were resumed or archived during these tests.
+
+## Previous validation — v1.12.9, 2026-12-03
 
 - **108/108 existing .NET regression tests passed.** Release build completed with zero warnings/errors.
 - Inspected the WinForms picker with the live catalog: all 32 project rows render only their names
