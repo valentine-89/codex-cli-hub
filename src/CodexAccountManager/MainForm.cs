@@ -87,6 +87,7 @@ public sealed class MainForm : Form
         var topActions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Anchor = AnchorStyles.Right, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, Theme.Scale(20), Theme.Scale(16), 0) };
         topActions.Controls.Add(ActionButton("Settings", SettingsDialog, false, 100));
         topActions.Controls.Add(ActionButton("Sessions", () => { ShowSessions(); return Task.CompletedTask; }, false, 100));
+        topActions.Controls.Add(ActionButton("Chat history", ShowHistory, false, 115));
         topActions.Controls.Add(ActionButton("+ Add account", AddAccount, true, 155));
         headerLayout.Controls.Add(topActions, 2, 0);
         headerLayout.SetRowSpan(topActions, 2);
@@ -339,6 +340,18 @@ public sealed class MainForm : Form
         { ShowSessions(owner.Id); status.Text = "Session shown. Stop it before resuming again."; return Task.CompletedTask; }
         launcher.Launch(dependencies, account.Id, path, workingDirectory, action, settings.DefaultCodexHome, sessionId);
         logger.Write("launch:" + action, path); status.Text = "Opened " + account.DisplayName; return Task.CompletedTask;
+    }
+    private async Task ShowHistory()
+    {
+        if (dependencies.NativeCodex is null) await RefreshDependencies();
+        if (dependencies.NativeCodex is null) throw new IOException("Install Codex CLI to manage chat history.");
+        using var history = new ChatHistoryForm(new(repository.Root, settings.DefaultCodexHome, dependencies, logger));
+        history.ShowDialog(this);
+        if (history.Changed)
+        {
+            catalogService.ClearCache();
+            automation.ClearCatalogCache();
+        }
     }
     private void ShowSessions(string? id = null)
     {

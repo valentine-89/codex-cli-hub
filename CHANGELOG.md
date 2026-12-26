@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.0 — 2026-12-26
+
+- Add Chat history for local chats across accounts. Search by title, project, folder or ID, filter by age and sort by size or last update.
+- Archive, restore and permanently delete checked chats through Codex. Deletion requires archived chats and a confirmation matching the selection count.
+- Show indexed transcript sizes including compressed agent files. Manage attached chats separately. Recheck the selected files, writer locks and agent relationships before each operation and stop on uncertain results.
+- Keep all history actions in the GUI. No new MCP tools or database migrations.
+
 ## 1.12.10 — 2026-12-26
 
 - Fix stale session status, final replies and saved Resume settings when multiple rollout files share a thread ID. Follow Codex's active SQLite path and verify the file header before reading.

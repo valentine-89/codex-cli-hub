@@ -198,7 +198,6 @@ public static class RolloutStatus
         try
         {
             var home = PathSafety.Canonical(sharedHome);
-            var sessions = Path.Combine(home, "sessions");
             string? stored;
             using (var db = new NativeSqlite(Path.Combine(home, "state_5.sqlite")))
             {
@@ -206,25 +205,7 @@ public static class RolloutStatus
                 if (rows.Count != 1) return null;
                 stored = rows[0][0];
             }
-            if (string.IsNullOrWhiteSpace(stored)) return null;
-            var logical = PathSafety.Canonical(stored.StartsWith(@"\\?\", StringComparison.Ordinal) ? stored[4..] : stored);
-            if (!logical.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)
-                && !logical.EndsWith(".jsonl.zst", StringComparison.OrdinalIgnoreCase)) return null;
-            if (!PathSafety.Within(logical, sessions))
-            {
-                // Older records can name a profile's sessions junction. Verify
-                // its target and only open the corresponding shared file.
-                var link = new FileInfo(logical).Directory;
-                while (link is not null && !link.Name.Equals("sessions", StringComparison.OrdinalIgnoreCase))
-                    link = link.Parent;
-                if (link?.Parent is not { } profile || !Guid.TryParseExact(profile.Name, "N", out _)
-                    || !string.Equals(profile.Parent?.Name, "profiles", StringComparison.OrdinalIgnoreCase)) return null;
-                PathSafety.OrdinaryDirectory(profile.FullName);
-                new JunctionService().Verify(link.FullName, sessions);
-                logical = Path.Combine(sessions, Path.GetRelativePath(link.FullName, logical));
-            }
-            PathSafety.NoReparseAncestors(logical);
-            path = RolloutFile.Resolve(logical);
+            path = RolloutFile.ResolveIndexed(home, stored, archived: false);
             return path is null ? null : RolloutFile.OpenVerified(path, key);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException

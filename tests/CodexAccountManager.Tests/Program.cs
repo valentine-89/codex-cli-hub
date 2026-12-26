@@ -1,12 +1,18 @@
 using CodexAccountManager.Core;
 using System.Text.Json;
 
-if (args.Length == 3 && args[0] == "--session-store-fixture-list")
+if (args.Length == 3 && args[0] is "--session-store-fixture-list" or "--session-store-fixture-history")
 {
     var app = PathSafety.Canonical(args[1]);
     var fixture = Path.GetDirectoryName(app)!;
     if (!PathSafety.Within(fixture, Path.GetTempPath()) || !Path.GetFileName(fixture).StartsWith("CodexSessionStoreAcceptance-", StringComparison.Ordinal)) return 80;
     var home = Path.Combine(fixture, "shared");
+    if (args[0] == "--session-store-fixture-history")
+    {
+        PathSafety.OrdinaryDirectory(app); PathSafety.OrdinaryDirectory(home);
+        await ChatHistoryTests.CheckFixture(app, home, args[2]);
+        return 0;
+    }
     var sessions = await new CodexThreadReader().ReadAsync(new Dependencies(null, null, false, args[2]), home, home);
     Console.WriteLine(JsonSerializer.Serialize(sessions.Select(s => s.Id)));
     return 0;
@@ -1220,6 +1226,7 @@ CurrentWorkspaceTests.Register(tests, root);
 ProjectGroupingTests.Register(tests, root);
 var sessionTestStart = tests.Count;
 SessionStoreTests.Register(tests, root);
+ChatHistoryTests.Register(tests, root);
 var selectedTests = args.Contains("--session-store-tests") ? tests.Skip(sessionTestStart).ToArray() : tests.ToArray();
 var failures = 0;
 try

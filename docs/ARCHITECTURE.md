@@ -144,6 +144,25 @@ existing API project for the same shared home. Owner-scoped projectless outputs 
 their owner is unambiguous. Multiple owner entries are never combined. The metadata-only managed
 resume request sets `excludeTurns=true`, avoiding a full history response.
 
+### Chat history (1.13.0)
+
+The main window opens the shared home directly through a short-lived Codex app-server.
+The GUI paginates `thread/list` for one archive state at a time and reuses project grouping.
+Attached chats use a separate `attachedToThreadId` scope. SQLite is read-only. The index
+checks canonical paths, archived state, timestamps, pin state and attachment counts. It
+traverses spawn edges only when the child source identifies the same parent. Sizes cover
+the indexed physical rollouts including agents, excluding independent attached chats.
+
+Archive, restore and delete map to `thread/archive`, `thread/unarchive` and `thread/delete`.
+Only an explicit GUI confirmation can initiate a batch. Delete additionally requires
+archived chats, no remaining attachments and a typed count. The service compares a fresh
+catalog with the preview and checks revisions, file headers, runtime owners and writer locks
+before each call. Codex owns the mutation and handles agent descendants. Checks are advisory
+across processes and cannot make multiple RPCs atomic. Each result is verified separately.
+An error or uncertain response stops the batch without retrying or rolling back earlier
+successes. A failed refresh disables changes until a fresh listing succeeds. No cleanup
+action is exposed through MCP.
+
 ### Session status and Resume context (1.12.10)
 
 Multiple files can carry the same `session_meta.payload.id`. For each status or saved-context read,

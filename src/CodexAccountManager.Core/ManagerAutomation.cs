@@ -23,12 +23,13 @@ public sealed class ManagerAutomation
         this.dependencies = dependencies; this.executable = executable; this.hostMode = hostMode; runtime = new(repository.Root);
         catalog = new(new Logger(repository.Root));
     }
+    public void ClearCatalogCache() => catalog.ClearCache();
     public async Task<object> Call(string tool, JsonElement args)
     {
         await operations.WaitAsync();
         try
         {
-            if (tool == "manager_health") return new { version = "1.12.10", processId = Environment.ProcessId,
+            if (tool == "manager_health") return new { version = "1.13.0", processId = Environment.ProcessId,
                 transport = "stdio + current-user named pipe", supportsLockedDesktop = true, root = repository.Root, hostMode };
             if (tool == "accounts_list") return new { accounts = accounts().Accounts.Select((a, i) => AccountView(a, i)).ToArray() };
             if (tool == "account_refresh")

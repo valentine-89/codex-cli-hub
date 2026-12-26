@@ -20,6 +20,7 @@ public sealed record CliSelection(string? Directory, string? SessionId = null, b
 public sealed class WorkspaceCatalogService(Logger? logger = null)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, WorkspaceCatalog> lastGood = new(StringComparer.OrdinalIgnoreCase);
+    public void ClearCache() => lastGood.Clear();
     public async Task<WorkspaceCatalog> ReadAsync(Dependencies dependencies, string profileHome, string sharedHome,
         CancellationToken cancellationToken = default)
     {

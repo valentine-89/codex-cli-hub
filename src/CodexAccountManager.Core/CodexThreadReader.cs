@@ -21,6 +21,67 @@ public sealed class CodexThreadReader(Logger? logger = null)
     private async Task<CodexWorkspace> ReadCore(Dependencies dependencies, string profileHome,
         string sharedHome, bool includeProjects, CancellationToken cancellationToken)
     {
+        return await WithServerAsync(dependencies, profileHome, sharedHome, cancellationToken,
+            rpc => ListAsync(rpc, sharedHome, includeProjects, cancellationToken));
+    }
+
+    internal delegate Task<JsonElement> Request(string method, object parameters);
+
+    internal static async Task<CodexWorkspace> ListAsync(Request rpc, string sharedHome, bool includeProjects,
+        CancellationToken cancellationToken, bool archived = false, string? attachedToThreadId = null,
+        Action<CatalogSession, JsonElement>? inspect = null)
+    {
+        var sessions = new Dictionary<string, CatalogSession>(StringComparer.OrdinalIgnoreCase);
+        var cursors = new HashSet<string>(StringComparer.Ordinal);
+        string? cursor = null;
+        do
+        {
+            var result = await rpc("thread/list", new {
+                cursor, limit = 100, archived, attachedToThreadId, sortKey = "updated_at", modelProviders = Array.Empty<string>(),
+                sourceKinds = new[] { "cli", "vscode", "appServer" }, useStateDbOnly = true
+            });
+            if (!result.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                throw new IOException("Invalid Codex session list.");
+            foreach (var row in data.EnumerateArray())
+            {
+                var session = Parse(row);
+                if (session is null) continue;
+                if (!string.Equals(Text(row, "attachedToThreadId"), attachedToThreadId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                inspect?.Invoke(session, row);
+                sessions[session.Id] = session;
+            }
+            cursor = Text(result, "nextCursor");
+            if (cursor is not null && !cursors.Add(cursor)) throw new IOException("Codex repeated a session page.");
+        } while (cursor is not null);
+        var projects = new Dictionary<string, CodexProject>(StringComparer.Ordinal);
+        if (includeProjects)
+        {
+            cursor = null; cursors.Clear();
+            do
+            {
+                var result = await rpc("project/list", new { cursor, limit = 100 });
+                if (!result.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                    throw new IOException("Invalid Codex project list.");
+                foreach (var row in data.EnumerateArray())
+                {
+                    var id = Text(row, "id"); var name = Text(row, "name");
+                    if (id is null || name is null || !row.TryGetProperty("roots", out var roots) || roots.ValueKind != JsonValueKind.Array)
+                        throw new IOException("Invalid Codex project metadata.");
+                    var paths = roots.EnumerateArray().Select(r => Text(r, "path")
+                        ?? throw new IOException("Invalid Codex project root.")).ToArray();
+                    projects[id] = new(id, name, paths);
+                }
+                cursor = Text(result, "nextCursor");
+                if (cursor is not null && !cursors.Add(cursor)) throw new IOException("Codex repeated a project page.");
+            } while (cursor is not null);
+        }
+        return new(WorkspacePaths.RestorePosixDirectories(sharedHome, sessions.Values.ToArray(), cancellationToken), projects.Values.ToArray());
+    }
+
+    internal async Task<T> WithServerAsync<T>(Dependencies dependencies, string profileHome, string sharedHome,
+        CancellationToken cancellationToken, Func<Request, Task<T>> action)
+    {
         if (dependencies.NativeCodex is null) throw new IOException("Codex executable unavailable for session discovery.");
         PathSafety.OrdinaryDirectory(profileHome);
         PathSafety.OrdinaryDirectory(sharedHome);
@@ -45,63 +106,26 @@ public sealed class CodexThreadReader(Logger? logger = null)
         var version = "unknown";
         try
         {
-            await Send(new { id = 1, method = "initialize", @params = new { clientInfo = new { name = "codex_account_manager", version = "1.12.10" },
+            await Send(new { id = 1, method = "initialize", @params = new { clientInfo = new { name = "codex_account_manager", version = "1.13.0" },
                 capabilities = new { experimentalApi = true } } });
             var initialized = await Receive(1);
             var match = System.Text.RegularExpressions.Regex.Match(Text(initialized, "userAgent") ?? "", @"^[^/\s]+/([0-9][0-9A-Za-z.+-]{0,63})(?:\s|$)");
             if (match.Success) version = match.Groups[1].Value;
             await Send(new { method = "initialized", @params = new { } });
-            method = "thread/list";
-            var sessions = new Dictionary<string, CatalogSession>(StringComparer.OrdinalIgnoreCase);
-            var cursors = new HashSet<string>(StringComparer.Ordinal);
-            string? cursor = null;
             var requestId = 2;
-            do
+            return await action(async (name, parameters) =>
             {
-                await Send(new { id = requestId, method = "thread/list", @params = new {
-                    cursor, limit = 100, archived = false, sortKey = "updated_at", modelProviders = Array.Empty<string>(),
-                    sourceKinds = new[] { "cli", "vscode", "appServer" }, useStateDbOnly = true
-                } });
-                var result = await Receive(requestId++);
-                if (!result.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
-                    throw new IOException("Invalid Codex session list.");
-                foreach (var row in data.EnumerateArray())
-                {
-                    var session = Parse(row);
-                    if (session is not null) sessions[session.Id] = session;
-                }
-                cursor = Text(result, "nextCursor");
-                if (cursor is not null && !cursors.Add(cursor)) throw new IOException("Codex repeated a session page.");
-            } while (cursor is not null);
-            var projects = new Dictionary<string, CodexProject>(StringComparer.Ordinal);
-            if (includeProjects)
-            {
-                method = "project/list"; cursor = null; cursors.Clear();
-                do
-                {
-                    await Send(new { id = requestId, method, @params = new { cursor, limit = 100 } });
-                    var result = await Receive(requestId++);
-                    if (!result.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
-                        throw new IOException("Invalid Codex project list.");
-                    foreach (var row in data.EnumerateArray())
-                    {
-                        var id = Text(row, "id"); var name = Text(row, "name");
-                        if (id is null || name is null || !row.TryGetProperty("roots", out var roots) || roots.ValueKind != JsonValueKind.Array)
-                            throw new IOException("Invalid Codex project metadata.");
-                        var paths = roots.EnumerateArray().Select(r => Text(r, "path")
-                            ?? throw new IOException("Invalid Codex project root.")).ToArray();
-                        projects[id] = new(id, name, paths);
-                    }
-                    cursor = Text(result, "nextCursor");
-                    if (cursor is not null && !cursors.Add(cursor)) throw new IOException("Codex repeated a project page.");
-                } while (cursor is not null);
-            }
-            return new(WorkspacePaths.RestorePosixDirectories(sharedHome, sessions.Values.ToArray(), cancellationToken), projects.Values.ToArray());
+                method = name;
+                var id = requestId++;
+                timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                await Send(new { id, method, @params = parameters });
+                return await Receive(id);
+            });
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             logger?.Write($"rpc:{method}:timeout:codex-{version}", dependencies.NativeCodex);
-            throw new TimeoutException("Session discovery timed out.");
+            throw new TimeoutException("Codex request timed out.");
         }
         catch (Exception ex) when (ex is IOException or JsonException)
         {
@@ -117,7 +141,7 @@ public sealed class CodexThreadReader(Logger? logger = null)
             await diagnostics;
         }
 
-        async Task Send<T>(T request)
+        async Task Send(object request)
         {
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request).AsMemory(), timeout.Token);
             await process.StandardInput.FlushAsync(timeout.Token);
@@ -127,7 +151,7 @@ public sealed class CodexThreadReader(Logger? logger = null)
             while (true)
             {
                 var line = await process.StandardOutput.ReadLineAsync(timeout.Token);
-                if (line is null) throw new IOException("Codex closed session discovery before returning data.");
+                if (line is null) throw new IOException("Codex closed the connection before returning data.");
                 using var message = JsonDocument.Parse(line);
                 var value = message.RootElement;
                 if (!value.TryGetProperty("id", out var responseId) || responseId.ValueKind != JsonValueKind.Number

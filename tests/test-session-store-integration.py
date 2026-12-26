@@ -257,7 +257,30 @@ def check(binary, args):
         assert hashlib.sha256(restored.read_bytes()).hexdigest() == original
         again = run(args.test_host, "--session-store-fixture-repair", app)
         assert again.returncode == 0 and json.loads(again.stdout)["changed"] == 0, again.stdout
-        print(json.dumps({"binary": str(binary), "compressed": args.compressed, "result": "PASS", "checks": ["cross-profile read/resume without model turn", "live guard", "missing-list reproduction", "archive failure reproduction", "audit", "repair", "profile deletion", "archive/unarchive", "content hash", "idempotence"]}), flush=True)
+        # Exercise the same service as Chat history, including Codex's different
+        # semantics for spawned agents and independent attached conversations.
+        with closing(sqlite3.connect(shared / "state_5.sqlite")) as db:
+            for role in ("agent", "attachment", "batch", "untouched"):
+                other = str(uuid.uuid4())
+                filename = canonical.with_name(canonical.name.replace(tid, other))
+                filename.write_text(json.dumps(records[0]).replace(tid, other) + "\n", encoding="utf-8")
+                if args.compressed:
+                    compress_rollout(filename)
+                source = json.dumps({"subagent": {"thread_spawn": {"parent_thread_id": tid, "depth": 1}}}) if role == "agent" else "cli"
+                db.execute("INSERT INTO threads(id,rollout_path,created_at,updated_at,source,model_provider,cwd,title,sandbox_policy,approval_mode,preview,history_mode,cli_version,first_user_message,attached_thread_parent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                           (other, str(filename), now, now, source, "openai", str(root), role, '{"type":"read-only"}',
+                            "never", role, "paginated", "0.180.0", role, tid if role == "attachment" else None))
+                if role == "agent":
+                    db.execute("INSERT INTO thread_spawn_edges VALUES(?,?,?)", (tid, other, "completed"))
+            db.commit()
+        survivor = Path(str(filename) + ".zst") if args.compressed else filename
+        original_survivor = survivor.read_bytes()
+        cleanup = run(args.test_host, "--session-store-fixture-history", app, binary)
+        assert cleanup.returncode == 0, (cleanup.stdout, cleanup.stderr)
+        assert survivor.read_bytes() == original_survivor
+        with closing(sqlite3.connect(shared / "state_5.sqlite")) as db:
+            assert db.execute("SELECT id FROM threads").fetchall() == [(other,)]
+        print(json.dumps({"binary": str(binary), "compressed": args.compressed, "result": "PASS", "checks": ["cross-profile read/resume without model turn", "live guard", "missing-list reproduction", "archive failure reproduction", "audit", "repair", "profile deletion", "archive/unarchive", "content hash", "idempotence", "history scope, stale guard, agents, attachments, restore, delete and untouched sibling"]}), flush=True)
     finally:
         clean(root)
 

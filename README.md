@@ -7,6 +7,20 @@ Từ **v1.11.0**, app có MCP điều khiển quota và phiên CLI qua stdio/nam
 Không cần computer-use hoặc mở khóa màn hình. Khi GUI đóng, bridge chạy nền; máy vẫn cần bật và không sleep.
 Cài bằng `pwsh -File ./scripts/install-mcp.ps1`.
 
+## Dọn lịch sử chat từ v1.13.0
+
+Mở **Chat history** ở cửa sổ chính. Kho chat cục bộ dùng chung cho mọi tài khoản Manager.
+
+1. Tìm theo tên, project, thư mục hoặc ID. Chọn **Largest first** để ưu tiên file lớn, **Oldest first** để tìm chat cũ hoặc lọc theo lần cập nhật gần nhất. Đổi bộ lọc, tìm kiếm hoặc thứ tự sẽ bỏ các dấu chọn.
+2. Đánh dấu chat rồi chọn **Archive**. Lưu trữ vẫn giữ file trên đĩa. Trong **Archived chats**, dùng **Restore** để đưa chat trở lại.
+3. Để giải phóng dung lượng, vào **Archived chats**, đánh dấu những chat cần xóa rồi chọn **Delete forever…**. Kiểm tra kỹ danh sách và nhập đúng cụm xác nhận, ví dụ `DELETE 2` cho hai chat. Xóa vĩnh viễn áp dụng cho tất cả profile, không thể hoàn tác.
+
+Dung lượng hiển thị tính theo các file hội thoại đang được Codex tham chiếu, kể cả file nén và phiên agent đi kèm. Số byte trống trên ổ có thể khác do cách hệ thống file cấp phát và dữ liệu khác của Codex. Manager không xóa file dự án, tự dọn file cũ cùng ID hoặc thu gọn SQLite.
+
+Codex có thể xử lý các phiên agent cùng chat chính. Chat đính kèm được quản lý riêng. Nếu còn chat đính kèm, chọn dòng chat chính rồi mở **Attached chats** để xem và quyết định giữ hay dọn từng chat. **Check deletable** chỉ đánh dấu các chat đang hiển thị đủ điều kiện xóa. Manager bỏ qua chat đang dùng, đã ghim hoặc không xác minh được. Mỗi thay đổi dùng [API Codex](https://learn.chatgpt.com/docs/app-server). Nếu bị gián đoạn, kiểm tra số chat đã xác nhận và nhấn **Refresh** trước khi thử lại.
+
+## Tương thích với kho phiên
+
 **v1.12.10** sửa lỗi hiển thị trạng thái, câu trả lời cuối và cấu hình Resume khi Codex lưu nhiều file cho cùng một phiên. Manager đọc đúng đường dẫn trong `threads.rollout_path` và đối chiếu ID bên trong file. Nếu chưa xác minh được file, trạng thái từ lịch sử là `unknown` và Manager không dùng cấu hình từ file cũ. Việc đọc này không sửa database hoặc lịch sử.
 
 Cột project chỉ hiển thị tên, sắp theo thời điểm cập nhật phiên gần nhất của mỗi project. Chat mới hoặc chat vừa được tiếp tục đưa project lên đầu. Project chưa có chat nằm cuối. Đường dẫn vẫn có trong phần chi tiết và dùng được khi tìm kiếm.

@@ -15,6 +15,31 @@ internal static class RolloutFile
         return null;
     }
 
+    internal static string? ResolveIndexed(string home, string? stored, bool archived)
+    {
+        var folder = archived ? "archived_sessions" : "sessions";
+        var sessions = Path.Combine(home, folder);
+        if (string.IsNullOrWhiteSpace(stored)) return null;
+        var logical = PathSafety.Canonical(stored.StartsWith(@"\\?\", StringComparison.Ordinal) ? stored[4..] : stored);
+        if (!logical.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)
+            && !logical.EndsWith(".jsonl.zst", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!PathSafety.Within(logical, sessions))
+        {
+            // Older records can name a profile's sessions junction. Verify
+            // its target and only open the corresponding shared file.
+            var link = new FileInfo(logical).Directory;
+            while (link is not null && !link.Name.Equals(folder, StringComparison.OrdinalIgnoreCase))
+                link = link.Parent;
+            if (link?.Parent is not { } profile || !Guid.TryParseExact(profile.Name, "N", out _)
+                || !string.Equals(profile.Parent?.Name, "profiles", StringComparison.OrdinalIgnoreCase)) return null;
+            PathSafety.OrdinaryDirectory(profile.FullName);
+            new JunctionService().Verify(link.FullName, sessions);
+            logical = Path.Combine(sessions, Path.GetRelativePath(link.FullName, logical));
+        }
+        PathSafety.NoReparseAncestors(logical);
+        return Resolve(logical);
+    }
+
     internal static Stream OpenRead(string path, bool lockFile = false)
     {
         var physical = Resolve(path) ?? path;

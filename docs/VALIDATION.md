@@ -1,4 +1,18 @@
-# Validation — v1.12.10, 2026-12-26
+# Validation — v1.13.0, 2026-12-26
+
+- **115/115 .NET tests and 4/4 Python maintenance tests passed.** The Release build produced
+  zero warnings and errors. Added coverage for age and text search, action eligibility,
+  mismatched paths and IDs, invalid agent relationships and locks across homes.
+- CLI **0.180.0** and Desktop backend **0.180.0-alpha.5.1** passed all four plain and compressed
+  integration runs. Each isolated fixture tested a stale selection, multi-chat archive and
+  restore, a spawned agent, an independent attached chat, deletion of archived chats and
+  byte-for-byte preservation of the unselected sibling. Only disposable fixtures were changed.
+- A read-only WinForms check verified active and archived listings, ID search, sort and filter
+  resets, in-use exclusions, attachment protection and checked totals. The permanent deletion
+  dialog rejected an empty or incorrect count, enabled the exact phrase, disabled it on clearing
+  and returned cancellation when closed. No live mutation was requested.
+
+## Previous validation — v1.12.10, 2026-12-26
 
 - **111/111 .NET tests and 4/4 Python maintenance tests passed.** The Release build produced
   zero warnings and errors. Regression cases cover multiple files with the same thread ID,
