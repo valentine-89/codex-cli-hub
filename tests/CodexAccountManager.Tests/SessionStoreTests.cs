@@ -42,6 +42,35 @@ internal static class SessionStoreTests
             new CodexProfileService(f.Root, new JunctionService(), () => { }).Delete(account, new() { DefaultCodexHome = f.Home });
             Check(!Directory.Exists(a) && File.Exists(session.CanonicalPath) && f.Path(session.ThreadId) == session.CanonicalPath, "Delete orphaned a session");
         });
+        Test("broken-only repair reconnects compressed files and preserves working profile paths", () =>
+        {
+            var f = new StoreFixture(testRoot); var a = f.Profile(); var b = f.Profile();
+            var missing = f.Thread(a); var valid = f.Thread(b); var archived = f.Thread(b, archived: true);
+            Compress(missing.CanonicalPath);
+            var content = File.ReadAllBytes(missing.CanonicalPath + ".zst");
+            new JunctionService().Remove(Path.Combine(a, "sessions"), Path.Combine(f.Home, "sessions"));
+            var before = f.UnrelatedColumns();
+            Check(f.Service.Repair(f.Service.Audit(), brokenOnly: true) == 1, "Wrong selective repair count");
+            Check(f.Path(missing.ThreadId) == missing.CanonicalPath && f.Path(valid.ThreadId) == valid.PreviousPath
+                && f.Path(archived.ThreadId) == archived.PreviousPath, "Changed an unrelated path");
+            Check(f.Service.Audit() is { BrokenPaths: 0, Repairs.Count: 2, Issues.Count: 0 }
+                && f.Service.Repair(f.Service.Audit(), brokenOnly: true) == 0, "Second repair did not skip working paths");
+            Check(before == f.UnrelatedColumns() && content.SequenceEqual(File.ReadAllBytes(missing.CanonicalPath + ".zst")),
+                "Changed transcript or metadata");
+        });
+        Test("broken-only repair rejects changed preview and active Codex before writing", () =>
+        {
+            var f = new StoreFixture(testRoot); var a = f.Profile(); var b = f.Profile();
+            var first = f.Thread(a); var second = f.Thread(b);
+            var links = new JunctionService();
+            links.Remove(Path.Combine(a, "sessions"), Path.Combine(f.Home, "sessions"));
+            var preview = f.Service.Audit();
+            var running = new SessionStoreMaintenance(f.Root, f.Home, () => throw new IOException("active client"));
+            Reject(() => running.Repair(preview, brokenOnly: true));
+            links.Remove(Path.Combine(b, "sessions"), Path.Combine(f.Home, "sessions"));
+            Reject(() => f.Service.Repair(preview, brokenOnly: true));
+            Check(f.Path(first.ThreadId) == first.PreviousPath && f.Path(second.ThreadId) == second.PreviousPath, "Unexpected update");
+        });
         Test("running Codex blocks repair and deletion without partial changes", () =>
         {
             var f = new StoreFixture(testRoot); var profile = f.Profile(); var session = f.Thread(profile);

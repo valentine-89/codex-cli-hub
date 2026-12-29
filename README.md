@@ -11,6 +11,10 @@ Cài bằng `pwsh -File ./scripts/install-mcp.ps1`.
 
 Mở **Chat history** ở cửa sổ chính. Kho chat cục bộ dùng chung cho mọi tài khoản Manager.
 
+**Từ v1.13.1**, có thể dán liên kết `codex://threads/<ID>` vào ô tìm kiếm. Nếu Desktop báo `no rollout found` hoặc phiên không xuất hiện khi tìm, chọn **Repair paths…** trong **Chat history**. Manager kiểm tra toàn bộ kho chung, kể cả phiên bị thiếu trong danh sách, và hiển thị số lượng cùng ID trước khi sửa.
+
+Để áp dụng, đóng Codex Desktop và các phiên Codex CLI, giữ Manager mở rồi xác nhận. Nút này chỉ sửa đường dẫn qua profile đã mất liên kết khi file trong kho chung vẫn còn và khớp ID. Manager giữ nguyên đường dẫn đang dùng được, nội dung và trạng thái archive. Sau khi sửa, tìm lại phiên và chọn **Archive** nếu muốn lưu trữ.
+
 1. Tìm theo tên, project, thư mục hoặc ID. Chọn **Largest first** để ưu tiên file lớn, **Oldest first** để tìm chat cũ hoặc lọc theo lần cập nhật gần nhất. Đổi bộ lọc, tìm kiếm hoặc thứ tự sẽ bỏ các dấu chọn.
 2. Đánh dấu chat rồi chọn **Archive**. Lưu trữ vẫn giữ file trên đĩa. Trong **Archived chats**, dùng **Restore** để đưa chat trở lại.
 3. Để giải phóng dung lượng, vào **Archived chats**, đánh dấu những chat cần xóa rồi chọn **Delete forever…**. Kiểm tra kỹ danh sách và nhập đúng cụm xác nhận, ví dụ `DELETE 2` cho hai chat. Xóa vĩnh viễn áp dụng cho tất cả profile, không thể hoàn tác.
@@ -307,6 +311,9 @@ ZstdSharp.Port 0.8.8 được nhúng vào EXE, không cần cài thêm runtime g
 # Chỉ đọc; trả JSON, số đường dẫn qua profile, số file mất qua alias và các lỗi cần xem xét.
 ./CodexAccountManager.exe --root '<portable>' --session-store-audit
 # Đóng Manager, Desktop và CLI trước khi sửa.
+# Chỉ sửa các đường dẫn profile bị đứt (1.13.1 trở lên).
+./CodexAccountManager.exe --root '<portable>' --session-store-repair --broken-only --verify-api
+# Chuẩn hóa toàn bộ đường dẫn qua profile, gồm cả liên kết còn hoạt động.
 ./CodexAccountManager.exe --root '<portable>' --session-store-repair --verify-api
 ```
 

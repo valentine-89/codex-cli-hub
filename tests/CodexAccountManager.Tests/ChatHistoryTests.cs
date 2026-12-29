@@ -27,7 +27,7 @@ internal static class ChatHistoryTests
         {
             var s = new CatalogSession(Guid.NewGuid().ToString(), "Schematic", @"D:\previous", DateTime.UtcNow.AddDays(-35));
             var item = new HistoryChat(s, "Thiết kế", false, null, [], 0, null);
-            foreach (var term in new[] { "SCHEM", "THIẾT", s.Id[4..], "preVious" })
+            foreach (var term in new[] { "SCHEM", "THIẾT", s.Id[4..], "preVious", "codex://threads/" + s.Id })
                 Check(item.Matches(term, DateTime.UtcNow.AddDays(-30)), "Search missed chat");
             Check(!item.Matches("", DateTime.UtcNow.AddDays(-90)) && !item.Matches("other", null), "Bad cleanup filter");
         });
@@ -108,6 +108,25 @@ internal static class ChatHistoryTests
         var first = active.Single(c => c.AttachedCount == 1);
         var id = first.Session.Id;
         Check(first.AgentCount == 1 && first.Allows(ChatAction.Archive), $"Agent scope or state incorrect. {first.Blocked}");
+        var attachment = (await Read(false, id)).Single();
+        var missingProfile = Path.Combine(app, "profiles", Guid.NewGuid().ToString("N"));
+        using (var db = new NativeSqlite(Path.Combine(home, "state_5.sqlite"), write: true))
+        {
+            foreach (var chat in new[] { first, attachment })
+            {
+                var missing = Path.Combine(missingProfile, Path.GetRelativePath(home, chat.Files[0].Path));
+                db.Query("UPDATE threads SET rollout_path=? WHERE id=?", missing, chat.Session.Id);
+            }
+        }
+        var maintenance = new SessionStoreMaintenance(app, home, () => { });
+        var preview = maintenance.Audit();
+        Check(preview.BrokenPaths == 2 && preview.Repairs.Single(r => r.ThreadId == attachment.Session.Id).AttachedToThreadId == id,
+            "Failed to detect detached main or attached chat");
+        var repaired = await maintenance.RepairCheckedAsync(preview, new(null, null, false, binary), brokenOnly: true, verifyApi: true);
+        Check(repaired.Changed == 2 && repaired.VisibleSessionIds is { } ids && ids.Contains(id)
+            && ids.Contains(attachment.Session.Id) && maintenance.Audit().BrokenPaths == 0,
+            "Scoped repair verification missed main or attached chat");
+        first = (await Read(false)).Single(c => c.Session.Id == id);
         var path = first.Files[0].Path;
         File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(-5));
         var stale = await service.ApplyAsync(ChatAction.Archive, [first]);

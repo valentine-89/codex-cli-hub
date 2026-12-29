@@ -176,6 +176,14 @@ The project picker still lists chats through the app-server API.
 
 ### Shared-session maintenance (1.12.0)
 
+Since 1.13.1, Chat history can audit missing chats independently of the API catalog.
+The GUI holds the Manager lock and asks for confirmation before repairing broken profile
+references. Its scope matches `--session-store-repair --broken-only`. The transaction compares
+the entire audit with the preview, including working aliases, but updates only verified
+missing references. A changed selection or live Codex process blocks the batch. After the
+commit, API verification lists each relevant archive state and attachment owner separately.
+An API error after commit is reported separately from a transaction failure.
+
 `--session-store-audit` reads `state_5.sqlite` in a read transaction. `--session-store-repair`
 holds the Manager lock and uses Windows `winsqlite3.dll`, with no bundled native library or Python
 dependency. Supported migrations 59–64, required column types and known trigger events are checked

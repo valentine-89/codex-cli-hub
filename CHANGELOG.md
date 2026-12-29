@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.1 — 2026-12-29
+
+- Add **Repair paths…** to Chat history for chats hidden by disconnected profile paths. Preview the affected IDs and confirm an offline repair of broken references only. Keep working paths, transcripts and archive state intact.
+- Accept `codex://threads/<ID>` links in Chat history search. Check attached chats under their owning thread when verifying repairs.
+- Add `--broken-only` to the repair command and `-BrokenOnly` to the PowerShell helper. Existing full repair and MCP tools remain available.
+
 ## 1.13.0 — 2026-12-26
 
 - Add Chat history for local chats across accounts. Search by title, project, folder or ID, filter by age and sort by size or last update.

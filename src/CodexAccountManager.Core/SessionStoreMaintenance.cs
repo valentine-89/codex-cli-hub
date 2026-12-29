@@ -4,12 +4,13 @@ using System.Text.Json;
 namespace CodexAccountManager.Core;
 
 public sealed record SessionPathRepair(string ThreadId, string PreviousPath, string CanonicalPath, bool Archived, bool MissingPreviousPath,
-    string? PhysicalPath = null);
+    string? PhysicalPath = null, string? AttachedToThreadId = null);
 public sealed record SessionStoreIssue(string ThreadId, string Path, string Reason);
 public sealed record SessionStoreAudit(int SchemaVersion, int CheckedThreads, IReadOnlyList<SessionPathRepair> Repairs,
     IReadOnlyList<SessionStoreIssue> Issues)
 {
     public int BrokenPaths => Repairs.Count(r => r.MissingPreviousPath);
+    public SessionPathRepair[] Targets(bool brokenOnly) => Repairs.Where(r => !brokenOnly || r.MissingPreviousPath).ToArray();
 }
 
 public sealed class SessionStoreMaintenance
@@ -34,20 +35,54 @@ public sealed class SessionStoreMaintenance
         finally { db.Query("ROLLBACK"); }
     }
 
-    public int Repair(SessionStoreAudit expected, string? profileId = null)
+    // The GUI already holds the Manager lock. The command-line entry point takes
+    // the same lock before auditing. Never keep our own app-server alive during SQL.
+    public async Task<(int Changed, string[]? VisibleSessionIds)> RepairCheckedAsync(SessionStoreAudit expected,
+        Dependencies dependencies, bool brokenOnly, bool verifyApi)
     {
         if (expected.Issues.Count != 0) throw new IOException("Session paths need manual review. No paths were changed.");
-        if (expected.Repairs.Count == 0) return 0;
+        var targets = expected.Targets(brokenOnly);
+        if (targets.Length == 0 && !verifyApi) return (0, null);
+        ensureIdle();
+        var reader = new CodexThreadReader(new Logger(root));
+        Task<string[]> Visible() => reader.WithServerAsync(dependencies, home, home, CancellationToken.None, async rpc =>
+        {
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Attached chats are intentionally absent from the top-level list.
+            var scopes = targets.Select(r => (r.Archived, r.AttachedToThreadId)).Prepend((false, (string?)null));
+            foreach (var (archived, parentId) in scopes.Distinct())
+            {
+                var workspace = await CodexThreadReader.ListAsync(rpc, home, false, CancellationToken.None, archived, parentId);
+                ids.UnionWith(workspace.Sessions.Select(s => s.Id));
+            }
+            return ids.ToArray();
+        });
+        var visible = await Visible();
+        if (targets.Length == 0) return (0, visible);
+        var changed = Repair(expected, brokenOnly: brokenOnly);
+        if (!verifyApi) return (changed, null);
+        try { return (changed, await Visible()); }
+        catch (Exception ex) when (ex is IOException or TimeoutException or JsonException or System.ComponentModel.Win32Exception)
+        {
+            throw new IOException("Paths were updated but Codex could not verify visibility. Refresh before retrying.", ex);
+        }
+    }
+
+    public int Repair(SessionStoreAudit expected, string? profileId = null, bool brokenOnly = false)
+    {
+        if (expected.Issues.Count != 0) throw new IOException("Session paths need manual review. No paths were changed.");
+        var targets = expected.Targets(brokenOnly);
+        if (targets.Length == 0) return 0;
         ensureIdle(); ValidatePaths();
         var pins = new List<IDisposable>();
         try
         {
             // Hold all ordinary ancestors and every verified file against rename/write.
             var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var path in expected.Repairs.Select(r => r.PhysicalPath ?? r.CanonicalPath).Append(database))
+            foreach (var path in targets.Select(r => r.PhysicalPath ?? r.CanonicalPath).Append(database))
                 for (var parent = Path.GetDirectoryName(path); parent is not null; parent = Path.GetDirectoryName(parent)) directories.Add(parent);
             foreach (var directory in directories.OrderBy(p => p.Length)) pins.Add(JunctionService.PinDirectory(directory, allowWrites: true));
-            foreach (var repair in expected.Repairs)
+            foreach (var repair in targets)
             {
                 if (!PathSafety.Within(repair.CanonicalPath, home) || !PathSafety.Within(repair.PhysicalPath ?? repair.CanonicalPath, home))
                     throw new IOException("Repair target is outside the shared store.");
@@ -60,10 +95,11 @@ public sealed class SessionStoreMaintenance
             {
                 var current = Read(db, profileId, ValidateSchema(db));
                 if (current.SchemaVersion != expected.SchemaVersion || current.Issues.Count != 0
-                    || !current.Repairs.SequenceEqual(expected.Repairs) || current.CheckedThreads != expected.CheckedThreads)
+                    || !current.Repairs.SequenceEqual(expected.Repairs) || current.CheckedThreads != expected.CheckedThreads
+                    || !current.Targets(brokenOnly).SequenceEqual(targets))
                     throw new IOException("Session store changed since audit. Run the audit again.");
                 ensureIdle();
-                foreach (var repair in current.Repairs)
+                foreach (var repair in targets)
                 {
                     db.Query("UPDATE threads SET rollout_path=? WHERE id=? AND rollout_path=? AND archived=?",
                         repair.CanonicalPath, repair.ThreadId, repair.PreviousPath, repair.Archived ? "1" : "0");
@@ -71,7 +107,7 @@ public sealed class SessionStoreMaintenance
                 }
                 ensureIdle();
                 db.Query("COMMIT"); committed = true;
-                return current.Repairs.Count;
+                return targets.Length;
             }
             finally { if (!committed) db.Query("ROLLBACK"); }
         }
@@ -133,7 +169,10 @@ public sealed class SessionStoreMaintenance
         if (profileId is not null && !Guid.TryParseExact(profileId, "N", out _)) throw new IOException("Invalid profile ID.");
         var repairs = new List<SessionPathRepair>(); var issues = new List<SessionStoreIssue>(); var count = 0;
         var profilesRoot = Path.Combine(root, "profiles");
-        foreach (var row in db.Query("SELECT id,rollout_path,archived FROM threads ORDER BY id"))
+        var hasParent = db.Query("PRAGMA table_info(threads)").Any(c => c[1] == "attached_thread_parent_id");
+        foreach (var row in db.Query(hasParent
+            ? "SELECT id,rollout_path,archived,attached_thread_parent_id FROM threads ORDER BY id"
+            : "SELECT id,rollout_path,archived,NULL FROM threads ORDER BY id"))
         {
             var id = row[0] ?? ""; var previous = row[1] ?? "";
             try
@@ -160,7 +199,7 @@ public sealed class SessionStoreMaintenance
                 if (!PathSafety.Within(canonical, Path.Combine(home, folder))) throw new IOException("Path is outside the expected shared session directory.");
                 using var file = RolloutFile.OpenVerified(canonical, id);
                 if (managedAlias)
-                    repairs.Add(new(id, previous, canonical, archived, RolloutFile.Resolve(previous) is null, RolloutFile.Resolve(canonical)));
+                    repairs.Add(new(id, previous, canonical, archived, RolloutFile.Resolve(previous) is null, RolloutFile.Resolve(canonical), row[3]));
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException)
             {

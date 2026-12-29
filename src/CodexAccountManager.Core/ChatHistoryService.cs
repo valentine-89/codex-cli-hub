@@ -35,6 +35,7 @@ public sealed class HistoryChat
         && (Session.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
             || Project.Contains(term, StringComparison.OrdinalIgnoreCase)
             || Session.Id.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || term.TrimEnd('/').Equals("codex://threads/" + Session.Id, StringComparison.OrdinalIgnoreCase)
             || Session.WorkingDirectory?.Contains(term, StringComparison.OrdinalIgnoreCase) == true);
 }
 
@@ -44,6 +45,19 @@ public sealed class ChatHistoryService(string root, string sharedHome, Dependenc
 {
     private readonly string home = PathSafety.Canonical(sharedHome);
     private readonly CodexThreadReader reader = new(logger);
+
+    public SessionStoreAudit AuditPaths() => new SessionStoreMaintenance(root, home).Audit();
+
+    public async Task<int> RepairBrokenPathsAsync(SessionStoreAudit preview)
+    {
+        var maintenance = new SessionStoreMaintenance(root, home);
+        var result = await maintenance.RepairCheckedAsync(preview, dependencies, brokenOnly: true, verifyApi: true);
+        var after = maintenance.Audit();
+        if (after.BrokenPaths != 0 || after.Issues.Count != 0 || preview.Targets(true).Any(r =>
+            result.VisibleSessionIds is null || !result.VisibleSessionIds.Contains(r.ThreadId, StringComparer.OrdinalIgnoreCase)))
+            throw new IOException("Paths updated. Some chats still need review. Refresh before trying again.");
+        return result.Changed;
+    }
 
     public Task<IReadOnlyList<HistoryChat>> ReadAsync(bool archived, string? parentId, CancellationToken token)
         => reader.WithServerAsync(dependencies, home, home, token, rpc => List(rpc, archived, parentId, token));

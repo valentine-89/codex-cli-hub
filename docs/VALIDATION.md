@@ -1,4 +1,17 @@
-# Validation — v1.13.0, 2026-12-26
+# Validation — v1.13.1, 2026-12-29
+
+- **117/117 .NET tests and 4/4 Python maintenance tests passed.** Release build completed
+  without warnings or errors. Selective repair leaves working profile paths unchanged,
+  rejects stale previews and running clients, and does not change transcript bytes.
+- CLI **0.180.0** and Desktop **26.1218.14179.0** (backend **0.180.0-alpha.5.1**) passed all
+  four plain/compressed integration cases on schema 64, including verification of a repaired
+  attached chat through its parent. In separate isolated copies, both binaries reproduced
+  `no rollout found` for six broken references. All six became visible after correction,
+  archived and restored successfully, and retained their original checksums.
+- WinForms read-only checks covered lookup by Codex link, missing chat guidance and the
+  repair button at default and minimum width. No live conversation was archived or deleted.
+
+## Previous validation — v1.13.0, 2026-12-26
 
 - **115/115 .NET tests and 4/4 Python maintenance tests passed.** The Release build produced
   zero warnings and errors. Added coverage for age and text search, action eligibility,

@@ -21,6 +21,7 @@ public sealed class ChatHistoryForm : Form
     private readonly Label detail = Theme.Label("");
     private readonly Label status = Theme.Label("");
     private readonly Button reload = Theme.Button("Refresh", width: 90);
+    private readonly Button repair = Theme.Button("Repair paths…", width: 122);
     private readonly Button select = Theme.Button("Check visible", width: 144);
     private readonly Button attached = Theme.Button("Attached chats", width: 148);
     private readonly Button move = Theme.Button("Archive", true, 108);
@@ -51,7 +52,8 @@ public sealed class ChatHistoryForm : Form
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, FlowDirection = FlowDirection.RightToLeft };
         delete.ForeColor = Color.Firebrick;
         delete.FlatAppearance.BorderColor = Color.MistyRose;
-        actions.Controls.AddRange([close, delete, move, attached, select]);
+        actions.Controls.AddRange([close, delete, move, attached, select, repair]);
+        repair.Visible = parent is null;
         layout.Controls.Add(bar, 0, 0); layout.Controls.Add(counts, 0, 1); layout.Controls.Add(list, 0, 2);
         layout.Controls.Add(detail, 0, 3); layout.Controls.Add(status, 0, 4); layout.Controls.Add(actions, 0, 5);
         Controls.Add(layout);
@@ -84,6 +86,7 @@ public sealed class ChatHistoryForm : Form
         age.SelectedIndexChanged += (_, _) => Filter();
         sort.SelectedIndexChanged += (_, _) => Filter();
         reload.Click += (_, _) => Ready = LoadRows();
+        repair.Click += (_, _) => Ready = RepairPaths();
         move.Click += (_, _) => Ready = Apply(archived ? ChatAction.Restore : ChatAction.Archive);
         delete.Click += (_, _) => Ready = Apply(ChatAction.Delete);
         attached.Click += (_, _) =>
@@ -187,7 +190,7 @@ public sealed class ChatHistoryForm : Form
     private void SetBusy(bool value, string? text = null)
     {
         busy = value;
-        scope.Enabled = search.Enabled = age.Enabled = sort.Enabled = list.Enabled = reload.Enabled = !busy;
+        scope.Enabled = search.Enabled = age.Enabled = sort.Enabled = list.Enabled = reload.Enabled = repair.Enabled = !busy;
         close.Enabled = !mutating;
         if (text is not null) status.Text = text;
         UpdateActions();
@@ -207,10 +210,62 @@ public sealed class ChatHistoryForm : Form
         attached.Enabled = canAct && current?.AttachedCount > 0;
         counts.Text = $"{list.Items.Count} of {rows.Count} chats   ·   {SizeText(list.Items.Cast<ListViewItem>().Sum(i => Row(i).Bytes ?? 0))} shown"
             + $"      |      {selection.Length} checked   ·   {SizeText(selection.Sum(c => c.Bytes ?? 0))} in files";
-        detail.Text = archived && selection.Any(c => !c.Allows(ChatAction.Delete))
+        detail.Text = list.Items.Count == 0 && parent is null && search.Text.Trim().Length > 0
+            ? "No matches. Check the archive and age filters, or use Repair paths to check missing chats."
+            : archived && selection.Any(c => !c.Allows(ChatAction.Delete))
             ? "Deletion blocked. Select the row and open Attached chats, or check for active agents."
             : current is null ? "Sizes include indexed agent files. Changing the search, filters or order clears checks."
             : $"{current.Session.Id}   ·   {current.Session.WorkingDirectory}";
+    }
+
+    private async Task RepairPaths()
+    {
+        if (busy || parent is not null) return;
+        SetBusy(true, "Checking shared chat files and IDs…");
+        try
+        {
+            var preview = await Task.Run(service.AuditPaths);
+            if (disposed) return;
+            if (preview.Issues.Count != 0)
+            {
+                status.Text = "Some chat files need manual review. No paths changed.";
+                return;
+            }
+            var targets = preview.Targets(true);
+            if (targets.Length == 0)
+            {
+                status.Text = "No broken profile paths found.";
+                return;
+            }
+            status.Text = $"{targets.Length} broken paths found. Close Desktop and all Codex CLI sessions before repair.";
+            var ids = string.Join(Environment.NewLine, targets.Take(10).Select(t => t.ThreadId));
+            if (targets.Length > 10) ids += $"\n… and {targets.Length - 10} more";
+            var message = $"Reconnect {targets.Length} verified chat files in the shared store?\n\n{ids}\n\n"
+                + "This checks all accounts, including chats missing from the list. Only broken profile paths will change. "
+                + "Chat contents, archive state and working paths are preserved.\n\n"
+                + "Close Codex Desktop and all Codex CLI sessions first. Leave Manager open.";
+            if (MessageBox.Show(this, message, "Repair shared chat paths", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            mutating = true;
+            Changed = true;
+            SetBusy(true, "Repairing paths and checking visibility in Codex…");
+            var count = await Task.Run(() => service.RepairBrokenPathsAsync(preview));
+            mutating = false;
+            await LoadRows($"Reconnected {count} chat files. Review the chats before archiving.");
+        }
+        catch (Exception ex)
+        {
+            if (disposed) return;
+            stale |= mutating;
+            status.Text = "Repair incomplete. Refresh before retrying.";
+            var reason = ex is IOException ? ex.Message : "Check the session store and Codex availability.";
+            MessageBox.Show(this, reason, "Repair shared chat paths", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            mutating = false;
+            if (!disposed) SetBusy(false);
+        }
     }
 
     private async Task Apply(ChatAction action)

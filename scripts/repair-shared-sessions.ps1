@@ -1,9 +1,12 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$Root = (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist/CodexAccountManager'))
+param([string]$Root = (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist/CodexAccountManager'), [switch]$BrokenOnly)
 $ErrorActionPreference = 'Stop'
 $portableRoot = [IO.Path]::GetFullPath($Root)
 $manager = Join-Path $portableRoot 'CodexAccountManager.exe'
+if ($BrokenOnly -and [version](Get-Item -LiteralPath $manager).VersionInfo.ProductVersion.Split('+')[0] -lt [version]'1.13.1') {
+    throw 'BrokenOnly requires Manager 1.13.1 or later. No changes made.'
+}
 if (@(Get-Process -Name codex,ChatGPT,CodexAccountManager -ErrorAction SilentlyContinue).Count) {
     throw 'Close Codex Desktop, Codex CLI and Account Manager, then run this script again. No process was stopped.'
 }
@@ -24,11 +27,15 @@ function Invoke-Maintenance([string[]]$Arguments) {
 }
 $before = Invoke-Maintenance -Arguments @('--session-store-audit')
 if ($before.audit.issues.Count) { throw 'Session audit requires manual review. No repair started.' }
+$targets = @($before.audit.repairs | Where-Object { -not $BrokenOnly -or $_.missingPreviousPath })
 $hashes = @{}
-foreach ($repair in $before.audit.repairs) { $hashes[$repair.threadId] = (Get-FileHash -LiteralPath $repair.physicalPath).Hash }
-$result = Invoke-Maintenance -Arguments @('--session-store-repair','--verify-api')
-if ($result.after.repairs.Count -or $result.after.issues.Count) { throw 'Post-repair audit requires review.' }
-foreach ($repair in $before.audit.repairs) {
+foreach ($repair in $targets) { $hashes[$repair.threadId] = (Get-FileHash -LiteralPath $repair.physicalPath).Hash }
+$arguments = @('--session-store-repair','--verify-api')
+if ($BrokenOnly) { $arguments += '--broken-only' }
+$result = Invoke-Maintenance -Arguments $arguments
+if ($result.after.brokenPaths -or $result.after.issues.Count -or (!$BrokenOnly -and $result.after.repairs.Count) -or
+    $result.changed -ne $targets.Count) { throw 'Post-repair audit requires review.' }
+foreach ($repair in $targets) {
     if ((Get-FileHash -LiteralPath $repair.physicalPath).Hash -ne $hashes[$repair.threadId]) { throw 'Transcript changed during verification.' }
     if (-not $repair.archived -and $repair.threadId -notin $result.visibleSessionIds) { throw 'Repaired session is still missing from API.' }
 }
